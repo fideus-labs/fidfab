@@ -6,7 +6,8 @@ components.
 
 ## How it fits together
 
-1. You start a run with a goal (`--goal "…"` or `--goal-file task.md`). For `medium` and
+1. You start a run with a goal (`--goal "…"` or `--goal-file task.md`). Before it spends anything, the
+   run tries each wall's tool (CodeRabbit, Codex, DeepSeek) and stops at a gate if one is down. For `medium` and
    `large`, a Claude Code (fable) session first produces planning documents and pauses at a
    human gate; you approve or type feedback, as many rounds as needed.
 2. Claude Code implements the approved plan in the sandbox.
