@@ -17,9 +17,11 @@ components.
    Codex (terra) review, Claude (fable) review, CodeRabbit review and autonomous fix (opus), a
    security review, a personal-data decision with an optional Cloudflare security audit, each
    followed by an opus "verify and address" pass that writes a Markdown record of the approach
-   taken per finding. A Codex or CodeRabbit review that cannot run (a usage limit, a login) stops
-   at a human gate: retry once it is lifted, or continue without it (Claude's built-in review
-   stands in for CodeRabbit), which the records and the PR description say. Any other failed stage
+   taken per finding. A Codex review that cannot run (a usage limit, a login) is done by DeepSeek
+   instead, and so is every later one of the run once Codex is down; only when DeepSeek fails too
+   does the review stop at a human gate. A CodeRabbit review that cannot run stops at a human gate.
+   At either gate, retry once it is lifted, or continue without the review (Claude's built-in
+   review stands in for CodeRabbit), which the records and the PR description say. Any other failed stage
    ends the run unless its component routes the failure (the steward tries again after the hour, a
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
    decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and

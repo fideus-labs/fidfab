@@ -6,6 +6,9 @@ roadmap and the code base, then either revise the roadmap documents under
 `.fidfab/reviews/roadmap-critique-response.md` why no change is warranted. Record the
 decision and approach per finding in that response file.
 
+If `.fidfab/reviews/roadmap-critique.md` begins with `Roadmap critique skipped`, no critique ran:
+revise no roadmap document, and write in the response file that no critique was addressed, and why.
+
 End your reply by printing the full contents of the updated `README.md` inside a fenced
 markdown block so the human can review the final roadmap.
 
