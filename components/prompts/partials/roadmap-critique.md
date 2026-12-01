@@ -2,8 +2,10 @@ Read the roadmap documents under `{{ inputs.plans_dir }}/<slug>/`, where `<slug>
 `FIDFAB_PLAN_SLUG` from `.fidfab/run.env` (the record of this run), else from your shell. With
 neither, use the one directory under `{{ inputs.plans_dir }}/` only when there is exactly one; if
 there are several, do not pick one: begin `.fidfab/reviews/roadmap-critique.md` with the line
-`Roadmap critique skipped: the roadmap of this task could not be identified.`, list the
-directories you found, and stop. The PR then reports the critique as skipped. Read also
+`Roadmap critique skipped: the roadmap of this task could not be identified.` (first, before any
+other line a prompt asks for), list the directories you found, and stop. The PR then reports the
+critique as skipped. Once you know the directory, write its path, alone on one line, to
+`.fidfab/reviews/roadmap-dir`: the address stage revises that one. Read also
 the relevant parts of the code base (use `ccc` for semantic search). Critique the roadmap as a
 senior research software engineer would:
 

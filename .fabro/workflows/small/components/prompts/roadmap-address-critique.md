@@ -1,8 +1,9 @@
 # Address the roadmap critique
 
-Read `.fidfab/reviews/roadmap-critique.md`. For each finding, verify it against the
-roadmap and the code base, then either revise the roadmap documents under
-`{{ inputs.plans_dir }}/$FIDFAB_PLAN_SLUG/` or explain in
+Read `.fidfab/reviews/roadmap-critique.md`. The roadmap is the directory named in
+`.fidfab/reviews/roadmap-dir`, the one the critique read (else
+`{{ inputs.plans_dir }}/$FIDFAB_PLAN_SLUG/`). For each finding, verify it against the
+roadmap and the code base, then either revise the roadmap documents in that directory or explain in
 `.fidfab/reviews/roadmap-critique-response.md` why no change is warranted. Record the
 decision and approach per finding in that response file.
 
