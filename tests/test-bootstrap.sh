@@ -44,4 +44,19 @@ check "a hostile run branch name is not executed" task 'chunk-cache fabro/run/x|
 check "an explicit slug wins"                    threads                        "chunk-cache $run"                threads
 check "an explicit slug is recorded verbatim"    "my plan"                      "chunk-cache $run"                "my plan"
 
+# Without origin/<base> no merge base is recorded, rather than HEAD: a review then compares with the
+# base branch (fidfab-coderabbit) instead of starting at HEAD and seeing only uncommitted changes.
+got="$(cd "$tmp/repo1" && . .fidfab/run.env && printf '%s' "${FIDFAB_MERGE_BASE-unset}")"
+if [[ -z "$got" ]]; then echo "ok   no merge base without origin/<base>"; else echo "FAIL no merge base without origin/<base>: got '$got'"; fail=1; fi
+
+# fidfab-diff without a merge base: from a local base branch, else from nothing, never HEAD~1
+# (which left earlier commits out of the diff, and failed on a one-commit checkout).
+export PATH="$PWD/docker/rootfs/usr/local/bin:$PATH"
+( cd "$tmp/repo1" && echo one > a && git add a && git commit -q -m one && echo two > b && git add b && git commit -q -m two && echo new > c )
+got="$(cd "$tmp/repo1" && fidfab-diff --names 2>/dev/null | sort | tr '\n' ' ')"
+if [[ "$got" == "a b c " ]]; then echo "ok   fidfab-diff falls back on the local base branch"; else echo "FAIL fidfab-diff from the local base branch: got '$got'"; fail=1; fi
+git init -q -b solo "$tmp/solo" && ( cd "$tmp/solo" && echo x > only && git add only && git commit -q -m only && mkdir .fidfab && : > .fidfab/run.env && echo .fidfab/ >> .git/info/exclude )
+got="$(cd "$tmp/solo" && fidfab-diff --names 2>/dev/null)" || got="<failed>"
+if [[ "$got" == only ]]; then echo "ok   fidfab-diff of a one-commit checkout with no base branch is the whole checkout"; else echo "FAIL fidfab-diff of a one-commit checkout: got '$got'"; fail=1; fi
+
 exit "$fail"

@@ -22,7 +22,8 @@ components.
    stands in for CodeRabbit), which the records and the PR description say. Any other failed stage
    ends the run unless its component routes the failure (the steward tries again after the hour, a
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
-   decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now.
+   decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and
+   `.fidfab/` as it was then ([Forks](#forks)).
 4. opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites the title and
    body from the actual diff and task context.
 5. A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
@@ -105,6 +106,30 @@ this inside the sandbox and records it as `FIDFAB_PLAN_SLUG` in `.fidfab/run.env
 ([Build the sandbox image](setup.md#4-build-the-sandbox-image)). An image older than the workflows
 does not record `FIDFAB_PLAN_SLUG`: the agents then fall back to the plan directory the task
 already has, or `task`, and neither a `-I plan_slug=...` value nor the branch name is used.
+
+### Forks
+
+A stopped run goes on with `fabro fork <run> [checkpoint]` or `fabro rewind`. Either starts a
+fresh sandbox, cloned at the checkpoint, with the secrets as they are now. What `.fidfab/` held at
+that checkpoint (`run.env`, the reviews and the records of reviews that could not run) comes with
+it:
+- After each stage, `fidfab-state save` notes the stage's checkpoint with a tarball of `.fidfab/`
+  and pushes it to origin as `refs/notes/fidfab/<run id>`. It runs as a `stage_complete` and
+  `stage_failed` hook in each `workflow.toml`. `.fidfab/` stays out of the checkpoints through
+  `.git/info/exclude`, which `fidfab-bootstrap` writes, and the restore writes again in a fork.
+- In the fork, the first helper that finds `.fidfab/run.env` missing restores the note of the
+  checkpoint forked from. The fork's own checkpoints are passed over: Fabro 0.403 seldom runs the
+  hooks of a forked run, so they have no note.
+
+What the restore will not take:
+- A note older than a checkpoint of the forked run that has none. That checkpoint's save failed,
+  and the older note would be stale, the reviews of an earlier version say.
+- Anything from the run a new run started from.
+
+So a fork of a fork usually starts without `.fidfab/`, as every fork did before, and its gates
+say what is missing. The notes are as readable as the run branch: on a public repository, they
+are public. They stay on origin after the run; `git push origin --delete refs/notes/fidfab/<run id>`
+removes one.
 
 ### Review comments are untrusted
 
