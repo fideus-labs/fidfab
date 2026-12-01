@@ -108,6 +108,13 @@ check "walls: a fresh check sets both reviewers up in the run context" "$(run "$
 check "walls: a re-check never reads an earlier answer" "$(ls "$tmp/w4/.fidfab/walls")" "coderabbit"
 check "walls: Codex down is set in the run context, for codex-review.fabro" \
   "$(run "$tmp/w4" -- fidfab-walls down codex)" '{"context_updates":{"walls_codex":"down"}}'
+echo ok > "$tmp/w4/.fidfab/walls/codex"
+check "walls: a probe that answered with its marker leaves Codex up" \
+  "$(run "$tmp/w4" -- fidfab-walls answered codex)" '{"context_updates":{"walls_codex":"up"}}'
+rm "$tmp/w4/.fidfab/walls/codex"
+check "walls: a probe that ended well without its marker records Codex down, for the verdict and the routing" \
+  "$(run "$tmp/w4" -- fidfab-walls answered codex; cat "$tmp/w4/.fidfab/walls/codex")" \
+  "$(printf '%s\n%s' '{"context_updates":{"walls_codex":"down"}}' down)"
 run "$tmp/w4" -- fidfab-walls continued
 check "walls: running with a wall down is recorded" "$(tail -1 "$tmp/w4/.fidfab/reviews/preflight.md")" \
   "**A person chose to run with the walls above down.**"

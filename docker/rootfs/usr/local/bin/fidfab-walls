@@ -4,6 +4,7 @@
 # Usage:
 #   fidfab-walls coderabbit    # start afresh: record whether CodeRabbit is logged in (exits 0)
 #   fidfab-walls down WALL     # record that WALL (codex or deepseek) did not answer
+#   fidfab-walls answered WALL # WALL's probe ended well: up only if it left its marker, else down
 #   fidfab-walls verdict       # write .fidfab/reviews/preflight.md; exit 1 when a wall is down
 #   fidfab-walls continued     # record that a person chose to run with those walls down
 #
@@ -12,7 +13,7 @@
 # in for it), or when neither Codex nor DeepSeek answers (no independent review). Codex alone
 # down is only recorded: DeepSeek then reviews in its place.
 #
-# `coderabbit` and `down` print a Fabro routing object (output_schema="routing") that sets
+# `coderabbit`, `down` and `answered` print a Fabro routing object (output_schema="routing") that sets
 # context.walls_<wall>: "up" for both on a fresh check, "down" for the wall that did not answer.
 # codex-review.fabro reads context.walls_codex to go straight to DeepSeek once Codex is down,
 # since Fabro ends a run whose node fails three times with the same error.
@@ -35,6 +36,14 @@ case "${1:-}" in
     echo down > "$walls/$2"
     printf '{"context_updates":{"walls_%s":"down"}}\n' "$2"
     ;;
+  answered)
+    [[ "${2:-}" == codex || "${2:-}" == deepseek ]] || { echo "fidfab-walls: answered codex|deepseek" >&2; exit 64; }
+    # A probe that ends well without writing its marker did not answer: down, for the verdict and the
+    # routing alike.
+    [[ "$(state "$2")" == ok ]] || echo down > "$walls/$2"
+    if [[ "$(state "$2")" == ok ]]; then up=up; else up=down; fi
+    printf '{"context_updates":{"walls_%s":"%s"}}\n' "$2" "$up"
+    ;;
   verdict)
     coderabbit=$(state coderabbit) codex=$(state codex) deepseek=$(state deepseek) independent=none
     [[ $deepseek == ok ]] && independent=DeepSeek
@@ -48,5 +57,5 @@ case "${1:-}" in
     printf '\n**A person chose to run with the walls above down.**\n' >> "$record"
     ;;
   *)
-    sed -n '2,19p' "$0"; exit 64 ;;
+    sed -n '2,20p' "$0"; exit 64 ;;
 esac

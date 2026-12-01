@@ -15,6 +15,7 @@ digraph Preflight {
                  backend="acp", acp.command="fidfab-codex-acp --model terra --effort medium",
                  prompt="@prompts/preflight-codex.md", retry_policy="none"]
   codex_down    [label="Codex did not answer", script="fidfab-walls down codex", output_schema="routing"]
+  codex_seen    [label="Did Codex leave its answer?", script="fidfab-walls answered codex", output_schema="routing"]
   deepseek      [label="DeepSeek answers?", class="deepseek verify", model="deepseek-v4-pro", provider="deepseek",
                  reasoning_effort="medium", prompt="@prompts/preflight-deepseek.md", retry_policy="none"]
   deepseek_down [label="DeepSeek did not answer", script="fidfab-walls down deepseek", output_schema="routing"]
@@ -26,7 +27,8 @@ digraph Preflight {
 
   start -> coderabbit -> codex
   codex -> codex_down [condition="outcome=failed"]
-  codex -> deepseek
+  codex -> codex_seen
+  codex_seen -> deepseek
   codex_down -> deepseek
   deepseek -> deepseek_down [condition="outcome=failed"]
   deepseek -> verdict

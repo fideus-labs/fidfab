@@ -19,7 +19,7 @@ digraph CodexReview {
             model="deepseek-v4-pro", provider="deepseek", reasoning_effort="high",
             prompt="@prompts/review-deepseek.md"]
   blocked  [shape=hexagon,
-            label="Neither Codex nor DeepSeek could review: a usage limit, a login or another error (see the review stages in the run's log). Retry once it is lifted, or continue without the review, which the review records will say. Another Codex account takes fabro secret set and a fork from before this review. Typed text retries."]
+            label="Neither Codex nor DeepSeek could review: a usage limit, a login or another error (see the review stages in the run's log). Retry once it is lifted, or continue without the review, which the review records will say. Once Codex is down in this run a retry goes to DeepSeek: repeating Codex's failure would end the run. Another Codex account takes fabro secret set and a new run. Typed text retries."]
   codex_up [shape=diamond, label="Codex up in this run?"]
   down     [label="Record Codex down for the rest of the run", script="fidfab-walls down codex",
             output_schema="routing"]
@@ -38,9 +38,9 @@ digraph CodexReview {
   review -> address
   fallback -> blocked [condition="outcome=failed"]
   fallback -> address
-  blocked -> review  [label="[R] Retry the independent review"]
-  blocked -> skipped [label="[C] Continue without the independent review"]
-  blocked -> review  [freeform=true]  // typed text never skips the review
+  blocked -> codex_up [label="[R] Retry the independent review"]  // DeepSeek once Codex is down
+  blocked -> skipped  [label="[C] Continue without the independent review"]
+  blocked -> codex_up [freeform=true]  // typed text never skips the review
   skipped -> done
   address -> done
   done -> exit
