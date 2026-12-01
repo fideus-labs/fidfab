@@ -40,15 +40,22 @@ case "${1:-}" in
       ref="refs/notes/fidfab/$run"
       [[ "$fetched" == *" $run "* ]] || { git fetch -q origin "+$ref:$ref" 2>/dev/null; fetched+="$run "; }
       if git notes --ref="$ref" show "$commit" >/dev/null 2>&1; then
-        # Extracted aside, then merged: what a stage of the fork already wrote stays (it is newer than the
-        # note), and run.env, which tells the helpers that the restore is done, comes last, so that a restore
-        # cut short is made again by the next helper.
-        aside="$(mktemp -d)" || exit 1
+        # Extracted aside in .fidfab/ itself (out of git, on the same file system), then moved in file by
+        # file: a rename is whole or not at all, so a restore cut short leaves no partial file behind. What a
+        # stage of the fork already wrote stays (it is newer than the note), and run.env, which tells the
+        # helpers that the restore is done, comes last, so that a restore cut short is made again.
+        mkdir -p .fidfab && rm -rf .fidfab/.restore.* && aside="$(mktemp -d .fidfab/.restore.XXXXXX)" || exit 1
         done_=""
         if git notes --ref="$ref" show "$commit" | tar xzf - -C "$aside" .fidfab; then
-          [[ ! -e "$aside/.fidfab/run.env" ]] || mv "$aside/.fidfab/run.env" "$aside/run.env"
-          mkdir -p .fidfab && cp -R --update=none "$aside/.fidfab/." .fidfab/ &&
-            { [[ ! -e "$aside/run.env" ]] || cp --update=none "$aside/run.env" .fidfab/run.env; } && done_=1
+          done_=1
+          while IFS= read -r -d '' f; do
+            rel="${f#"$aside"/.fidfab/}"
+            [[ "$rel" == run.env || -e ".fidfab/$rel" ]] && continue
+            mkdir -p ".fidfab/$(dirname "$rel")" && mv "$f" ".fidfab/$rel" || { done_=""; break; }
+          done < <(find "$aside/.fidfab" -type f -print0)
+          if [[ -n "$done_" && -e "$aside/.fidfab/run.env" && ! -e .fidfab/run.env ]]; then
+            mv "$aside/.fidfab/run.env" .fidfab/run.env || done_=""
+          fi
         fi
         rm -rf "$aside"
         [[ -n "$done_" ]] || exit 1

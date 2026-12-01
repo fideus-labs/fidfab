@@ -73,6 +73,14 @@ for i in $(seq 120); do checkpoint 01FORK "step$i"; done
 fidfab-state restore 2>/dev/null || fail "the note was not found past 120 checkpoints of the fork"
 [[ -f .fidfab/run.env ]] || fail "run.env was not restored past 120 checkpoints"
 
+# What a restore cut short left aside is cleared, and a restore leaves nothing aside: files come in
+# by rename, whole or not at all.
+fresh 01FORK "$noted"
+mkdir -p .fidfab/.restore.cut/.fidfab && echo half > .fidfab/.restore.cut/.fidfab/run.env
+fidfab-state restore 2>/dev/null || fail "a restore after one cut short failed"
+grep -qx 'FIDFAB_BASE_BRANCH=main' .fidfab/run.env || fail "run.env is not the note's after a restore cut short"
+compgen -G '.fidfab/.restore.*' >/dev/null && fail "a restore left its files aside in .fidfab/"
+
 # A note that cannot be read leaves no run.env: the next helper tries the restore again.
 git notes --ref=refs/notes/fidfab/01RUN add -f -m 'not a tarball' "$noted" && git push -q -f origin refs/notes/fidfab/01RUN
 fresh 01FORK "$noted"
