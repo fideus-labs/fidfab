@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fidfab-walls — what preflight.fabro records of the walls before a run spends anything.
+# fidfab-walls — what preflight.fabro records of the walls before the run's work starts.
 #
 # Usage:
 #   fidfab-walls coderabbit    # start afresh: record whether CodeRabbit is logged in (exits 0)

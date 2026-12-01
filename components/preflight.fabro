@@ -1,5 +1,5 @@
 // Component: preflight
-// Before a run spends anything, each wall's tool is tried for real: CodeRabbit logged in,
+// Before the run's work starts, each wall's tool is tried for real (one short request each): CodeRabbit logged in,
 // Codex and DeepSeek answering, and so is Claude, which every other stage runs on. Their state
 // goes to .fidfab/reviews/preflight.md. A wall is down when CodeRabbit is (Claude's built-in
 // review would stand in for it) or when neither Codex nor DeepSeek answers (no independent

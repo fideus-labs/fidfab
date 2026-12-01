@@ -6,10 +6,11 @@ components.
 
 ## How it fits together
 
-1. You start a run with a goal (`--goal "…"` or `--goal-file task.md`). Before it spends anything, the
+1. You start a run with a goal (`--goal "…"` or `--goal-file task.md`). Before its work starts, the
    run tries Claude and each wall's tool (CodeRabbit, Codex, DeepSeek), and stops at a gate when Claude or
    CodeRabbit is down, or when neither Codex nor DeepSeek answers; Codex alone down is recorded, and
-   DeepSeek reviews in its place. For `medium` and
+   DeepSeek reviews in its place. Each check is one short request to its model, which a metered
+   account pays for like any other. For `medium` and
    `large`, a Claude Code (fable) session first produces planning documents and pauses at a
    human gate; you approve or type feedback, as many rounds as needed.
 2. Claude Code implements the approved plan in the sandbox.
