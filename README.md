@@ -49,10 +49,10 @@
 
 | Workflow | Start | Human gates | Output |
 |---|---|---|---|
-| `small` | One-shot prompt | none before implementation; steward review screening and reply approval | Branch, verified diff, PR, stewarded to green |
-| `medium` | `task_plan.md` / `findings.md` / `progress.md` via the [planning-with-files](https://github.com/OthmanAdi/planning-with-files) skill | plan approval loop; steward review screening and reply approval | Plan files committed with the implementation, PR |
-| `large` | Research-backed roadmap drafted interactively with Claude fable, critiqued by Codex terra | draft approval, final approval; steward review screening and reply approval | `docs/roadmap/**.md` work items with implementation plans and acceptance criteria, each sized for `medium`; PR |
-| `verify` | Existing branch | steward review screening and reply approval | Verification pipeline only, PR and steward |
+| `small` | One-shot prompt | the preflight's, only when a wall is down; none other before implementation; steward review screening and reply approval | Branch, verified diff, PR, stewarded to green |
+| `medium` | `task_plan.md` / `findings.md` / `progress.md` via the [planning-with-files](https://github.com/OthmanAdi/planning-with-files) skill | the preflight's, only when a wall is down; plan approval loop; steward review screening and reply approval | Plan files committed with the implementation, PR |
+| `large` | Research-backed roadmap drafted interactively with Claude fable, critiqued by Codex terra (DeepSeek in its place when Codex fails; both failing stop at a gate) | the preflight's, only when a wall is down; draft approval, final approval; steward review screening and reply approval | `docs/roadmap/**.md` work items with implementation plans and acceptance criteria, each sized for `medium`; PR |
+| `verify` | Existing branch | the preflight's, only when a wall is down; steward review screening and reply approval | Verification pipeline only, PR and steward |
 
 The steward gates are on by default and only appear when a PR has review threads awaiting a
 reply; `-I steward_gate=false` turns them off for private repositories.
@@ -73,7 +73,8 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 |---|---|
 | `bootstrap.fabro` | Materialises credentials, ensures the checkout (deepens Fabro's shallow clone, or clones from the image's baked-in repo), attaches warm caches, records base/head refs and the plan slug |
 | `coverage.fabro` | opus checks the diff for uncovered behaviour and adds tests |
-| `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; a failed review stops at a gate (retry, or continue without it, recorded in `.fidfab/reviews/`) |
+| `preflight.fabro` | Before the run spends anything, tries each wall's tool for real (CodeRabbit logged in, Codex and DeepSeek answering) and records their state in `.fidfab/reviews/preflight.md`; stops at a gate when CodeRabbit is down or no independent reviewer answers (re-check, or run with it down, recorded) |
+| `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, DeepSeek (Fabro's own provider, another vendor) reviews in its place and says so; when both fail, a gate (retry, or continue without it, recorded in `.fidfab/reviews/`) |
 | `claude-review.fabro` | Same review by Claude (fable), then opus verifies and addresses |
 | `coderabbit-review.fabro` | `coderabbit review --agent` in a script node that fails unless the review completed; if CodeRabbit is not logged in it waits 3 minutes and checks again; a review that cannot run stops at a gate (retry, or Claude's built-in code review, recorded as such); opus fixes issues following section "4. Fix Issues (Autonomous Workflow)" of the [CodeRabbit code-review skill](https://github.com/coderabbitai/skills) |
 | `security-review.fabro` | opus security review of the changes, then verify and address |

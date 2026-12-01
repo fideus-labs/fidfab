@@ -180,8 +180,15 @@ reads the same auth store as the Codex CLI ([codex-acp](https://github.com/agent
 After `fabro fork`, whose sandbox is new, `fidfab-codex-acp` writes it again when it is missing.
 A ChatGPT login renews its tokens, and a renewal voids every other copy: give Fabro a login of
 its own (`CODEX_HOME=~/.codex-fabro` above), not a copy of the one Codex uses on the host. When
-the sandbox's Codex says "Your access token could not be refreshed", store a fresh one, then
-start a new run or fork the stopped one: a run keeps the secrets it started with. Fabro
+the sandbox's Codex says "Your access token could not be refreshed", the copy in `~/.codex-fabro` is void too, and
+`scripts/setup.sh codex` would store it again: log out of it first, so that setup logs in afresh,
+
+```bash
+CODEX_HOME=~/.codex-fabro codex logout
+CODEX_HOME=~/.codex-fabro scripts/setup.sh --replace codex   # a fresh device login, stored over the void secret
+```
+
+then start a new run or fork the stopped one: a run keeps the secrets it started with. Fabro
 authenticates an ACP agent that advertises a sign-in method, by API key only; signed in through
 `auth.json`, `fidfab-codex-acp` advertises none, as Claude's adapter does.
 Subscription tokens rotate, so re-run this step if Codex stages stop authenticating.
