@@ -30,7 +30,7 @@ case "${1:-}" in
     # Only in a run's sandbox, on fabro/run/<id>. The note of the closest checkpoint at or before HEAD:
     # this run's checkpoints without one (a fork's) are passed over; a checkpoint of the run it was forked
     # from without one is a failed save, and the notes before it are stale (the reviews of an older version,
-    # say), so the search ends there, as it does at a start checkpoint.
+    # say), so the search ends there, as it does at a start checkpoint: however many checkpoints the fork made.
     [[ "$(git branch --show-current 2>/dev/null)" =~ ^fabro/run/([0-9A-Za-z]+)$ ]] || exit 1
     current="${BASH_REMATCH[1]}" fetched=" "
     # Out of git before anything is restored or written: the checkpoints must not take .fidfab/.
@@ -40,13 +40,23 @@ case "${1:-}" in
       ref="refs/notes/fidfab/$run"
       [[ "$fetched" == *" $run "* ]] || { git fetch -q origin "+$ref:$ref" 2>/dev/null; fetched+="$run "; }
       if git notes --ref="$ref" show "$commit" >/dev/null 2>&1; then
-        # What a stage of the fork already wrote stays: it is newer than the note.
-        git notes --ref="$ref" show "$commit" | tar xzf - --skip-old-files .fidfab || exit 1
+        # Extracted aside, then merged: what a stage of the fork already wrote stays (it is newer than the
+        # note), and run.env, which tells the helpers that the restore is done, comes last, so that a restore
+        # cut short is made again by the next helper.
+        aside="$(mktemp -d)" || exit 1
+        done_=""
+        if git notes --ref="$ref" show "$commit" | tar xzf - -C "$aside" .fidfab; then
+          [[ ! -e "$aside/.fidfab/run.env" ]] || mv "$aside/.fidfab/run.env" "$aside/run.env"
+          mkdir -p .fidfab && cp -R --update=none "$aside/.fidfab/." .fidfab/ &&
+            { [[ ! -e "$aside/run.env" ]] || cp --update=none "$aside/run.env" .fidfab/run.env; } && done_=1
+        fi
+        rm -rf "$aside"
+        [[ -n "$done_" ]] || exit 1
         echo "fidfab-state: .fidfab/ restored from the note of ${commit:0:9} ($run)" >&2
         exit 0
       fi
       [[ "$run" == "$current" && "$subject" != "fabro($run): start ("* ]] || break
-    done < <(git log --first-parent -n 100 --format='%H%x1f%(trailers:key=Fabro-Run,valueonly,separator=%x2C)%x1f%s' 2>/dev/null)
+    done < <(git log --first-parent --format='%H%x1f%(trailers:key=Fabro-Run,valueonly,separator=%x2C)%x1f%s' 2>/dev/null)
     echo "fidfab-state: no note to restore .fidfab/ from; the stages go on without it" >&2
     exit 1 ;;
   *) echo "usage: fidfab-state save|restore" >&2; exit 2 ;;

@@ -67,6 +67,18 @@ checkpoint 01NEW start
 fidfab-state restore 2>/dev/null && fail "a new run restored the .fidfab/ of the run it started from"
 [[ ! -e .fidfab ]] || fail "a new run restored something"
 
+# However many checkpoints a fork made before its first helper ran, the note before them is found.
+fresh 01FORK "$noted"
+for i in $(seq 120); do checkpoint 01FORK "step$i"; done
+fidfab-state restore 2>/dev/null || fail "the note was not found past 120 checkpoints of the fork"
+[[ -f .fidfab/run.env ]] || fail "run.env was not restored past 120 checkpoints"
+
+# A note that cannot be read leaves no run.env: the next helper tries the restore again.
+git notes --ref=refs/notes/fidfab/01RUN add -f -m 'not a tarball' "$noted" && git push -q -f origin refs/notes/fidfab/01RUN
+fresh 01FORK "$noted"
+fidfab-state restore 2>/dev/null && fail "an unreadable note was taken as restored"
+[[ ! -e .fidfab/run.env ]] || fail "an unreadable note left run.env, and no helper would restore again"
+
 # A note only extracts .fidfab/: whoever pushes one cannot write elsewhere in the workspace.
 mkdir -p "$tmp/evil/.fidfab" && echo x > "$tmp/evil/.fidfab/run.env" && echo x > "$tmp/evil/planted"
 blob="$(tar czf - -C "$tmp/evil" .fidfab planted | git hash-object -w --stdin)"
