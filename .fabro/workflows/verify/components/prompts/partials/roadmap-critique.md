@@ -1,7 +1,9 @@
-Read the roadmap documents under `{{ inputs.plans_dir }}/$FIDFAB_PLAN_SLUG/`
-(`FIDFAB_PLAN_SLUG` is set in your shell and recorded in `.fidfab/run.env`; if it is unset,
-use the roadmap directory this task already has under `{{ inputs.plans_dir }}/`) and the
-relevant parts of the code base (use `ccc` for semantic search). Critique the roadmap as a
+Read the roadmap documents under `{{ inputs.plans_dir }}/<slug>/`, where `<slug>` is
+`FIDFAB_PLAN_SLUG` from `.fidfab/run.env` (the record of this run), else from your shell. With
+neither, use the one directory under `{{ inputs.plans_dir }}/` only when there is exactly one; if
+there are several, do not pick one: write to `.fidfab/reviews/roadmap-critique.md` that the
+roadmap of this task could not be identified, list the directories you found, and stop. Read also
+the relevant parts of the code base (use `ccc` for semantic search). Critique the roadmap as a
 senior research software engineer would:
 
 - Are the work items correctly sequenced and are the dependencies real?
