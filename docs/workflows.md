@@ -21,7 +21,9 @@ components.
    instead, and so is every later one of the run once Codex is down; only when DeepSeek fails too
    does the review stop at a human gate. A CodeRabbit review that cannot run stops at a human gate.
    At either gate, retry once it is lifted, or continue without the review (Claude's built-in
-   review stands in for CodeRabbit), which the records and the PR description say. Any other failed stage
+   review stands in for CodeRabbit), which the records and the PR description say. Once Codex is
+   down in a run, a retry of the independent review is DeepSeek's, so it waits for DeepSeek to
+   recover even if Codex has; a new run tries Codex again. Any other failed stage
    ends the run unless its component routes the failure (the steward tries again after the hour, a
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
    decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and

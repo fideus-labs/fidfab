@@ -4,6 +4,7 @@ Codex could not critique this roadmap (a usage limit, a login or another error),
 independent reviewer, from another vendor than the agent that drafted it. When you critique,
 the first line of `.fidfab/reviews/roadmap-critique.md` is `Codex unavailable; roadmap critique by DeepSeek.`;
 your findings follow. When no roadmap can be identified (below), no critique runs: the
-`Roadmap critique skipped` line comes first, and this one second.
+`Roadmap critique skipped` line comes first, then `Codex unavailable; no critique by DeepSeek either.`,
+never the attribution line above.
 
 {% include "partials/roadmap-critique.md" %}
