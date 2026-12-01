@@ -142,7 +142,8 @@ if [[ -z "$BASE_BRANCH" ]]; then
 fi
 git fetch --quiet origin "$BASE_BRANCH" 2>/dev/null || true
 # None when origin/<base> cannot be read: HEAD in its place would start a review at HEAD, where it
-# sees only uncommitted changes. Each reader falls back on the base branch instead.
+# sees only uncommitted changes. fidfab-coderabbit then compares with the base branch, and
+# fidfab-diff with a local base branch, else with nothing (the whole checkout).
 MERGE_BASE="$(git merge-base HEAD "origin/$BASE_BRANCH" 2>/dev/null || true)"
 
 # Plan slug: prompts are rendered when the run is created, before the branch is known,

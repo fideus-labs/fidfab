@@ -9,7 +9,12 @@
 set -euo pipefail
 [[ -f .fidfab/run.env ]] || fidfab-state restore || true   # a fork starts without .fidfab/
 [[ -f .fidfab/run.env ]] && set -a && . .fidfab/run.env && set +a
-base="${FIDFAB_MERGE_BASE:-$(git merge-base HEAD origin/${FIDFAB_BASE_BRANCH:-main} 2>/dev/null || git rev-parse HEAD~1)}"
+# The merge base bootstrap recorded; without one, the merge base with the base branch, from origin
+# or a local copy; without either, the empty tree, so that the diff is the whole checkout rather
+# than part of the branch (HEAD~1 left earlier commits out, and failed on a one-commit checkout).
+branch="${FIDFAB_BASE_BRANCH:-main}"
+base="${FIDFAB_MERGE_BASE:-$(git merge-base HEAD "origin/$branch" 2>/dev/null || git merge-base HEAD "$branch" 2>/dev/null ||
+  git hash-object -t tree /dev/null)}"
 
 case "${1:-}" in
   --stat)  git add -A -N . && git diff --stat "$base" ;;
