@@ -44,4 +44,9 @@ check "a hostile run branch name is not executed" task 'chunk-cache fabro/run/x|
 check "an explicit slug wins"                    threads                        "chunk-cache $run"                threads
 check "an explicit slug is recorded verbatim"    "my plan"                      "chunk-cache $run"                "my plan"
 
+# Without origin/<base> no merge base is recorded, rather than HEAD: a review then compares with the
+# base branch (fidfab-coderabbit) instead of starting at HEAD and seeing only uncommitted changes.
+got="$(cd "$tmp/repo1" && . .fidfab/run.env && printf '%s' "${FIDFAB_MERGE_BASE-unset}")"
+if [[ -z "$got" ]]; then echo "ok   no merge base without origin/<base>"; else echo "FAIL no merge base without origin/<base>: got '$got'"; fail=1; fi
+
 exit "$fail"
