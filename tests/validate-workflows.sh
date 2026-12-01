@@ -17,14 +17,24 @@ for wf in "$here"/.fabro/workflows/*/workflow.fabro; do
   grep -qE '^ *graph \[.*on_failure="exit"' "$wf" || { echo "$wf: graph [...] lacks on_failure=\"exit\"" >&2; exit 1; }
 done
 # .fidfab/ is noted with each checkpoint, so that a fork finds it again.
-for toml in "$here"/.fabro/workflows/*/workflow.toml; do
-  # exclude_globs keeps Fabro's hook context files out, and must not name .fidfab: an ignored path in it fails
-  # the checkpoint's git add.
-  [[ "$(grep -c '^script = "fidfab-state save' "$toml")" == 2 &&
-     "$(grep -c '^exclude_globs = \[.*"\.fabro-hook-context-\*\.json"' "$toml")" == 1 ]] &&
-    ! grep -q '^exclude_globs = .*\.fidfab' "$toml" ||
-    { echo "$toml: lacks the fidfab-state hooks or the hook-file exclusion, or excludes .fidfab/ there" >&2; exit 1; }
-done
+# Each hook entry is read whole: a stage_complete and a stage_failed hook, each a blocking
+# `fidfab-state save`. [run.checkpoint] exclude_globs keeps Fabro's hook context files out, and
+# must not name .fidfab: an ignored path in it fails the checkpoint's git add.
+python3 - "$here"/.fabro/workflows/*/workflow.toml <<'PY' || exit 1
+import sys, tomllib
+bad = []
+for path in sys.argv[1:]:
+    run = tomllib.load(open(path, "rb")).get("run", {})
+    saves = {h.get("event") for h in run.get("hooks", [])
+             if str(h.get("script", "")).startswith("fidfab-state save") and h.get("blocking") is True}
+    globs = run.get("checkpoint", {}).get("exclude_globs", [])
+    if not {"stage_complete", "stage_failed"} <= saves:
+        bad.append(f"{path}: lacks a blocking `fidfab-state save` hook on {sorted({'stage_complete', 'stage_failed'} - saves)}")
+    if ".fabro-hook-context-*.json" not in globs or any(".fidfab" in g for g in globs):
+        bad.append(f"{path}: [run.checkpoint] exclude_globs must hold .fabro-hook-context-*.json and never .fidfab")
+print("\n".join(bad), file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
 command -v fabro >/dev/null || { echo "fabro not installed: curl -fsSL https://fabro.sh/install.sh | sh"; exit 1; }
 "$here/scripts/sync-components.sh" --check
 status=0
