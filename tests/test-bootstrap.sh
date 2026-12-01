@@ -53,8 +53,11 @@ if [[ -z "$got" ]]; then echo "ok   no merge base without origin/<base>"; else e
 # (which left earlier commits out of the diff, and failed on a one-commit checkout).
 export PATH="$PWD/docker/rootfs/usr/local/bin:$PATH"
 ( cd "$tmp/repo1" && echo one > a && git add a && git commit -q -m one && echo two > b && git add b && git commit -q -m two && echo new > c )
-got="$(cd "$tmp/repo1" && fidfab-diff --names 2>/dev/null | sort | tr '\n' ' ')"
+got="$(cd "$tmp/repo1" && fidfab-diff --names 2>/dev/null | sort | tr '\n' ' ')" || got="<failed>"
 if [[ "$got" == "a b c " ]]; then echo "ok   fidfab-diff falls back on the local base branch"; else echo "FAIL fidfab-diff from the local base branch: got '$got'"; fail=1; fi
+sed -i 's/^FIDFAB_MERGE_BASE=.*/FIDFAB_MERGE_BASE=0123456789abcdef0123456789abcdef01234567/' "$tmp/repo1/.fidfab/run.env"
+got="$(cd "$tmp/repo1" && fidfab-diff --names 2>/dev/null | sort | tr '\n' ' ')" || got="<failed>"
+if [[ "$got" == "a b c " ]]; then echo "ok   fidfab-diff passes over a merge base this clone lacks"; else echo "FAIL fidfab-diff with a missing merge base: got '$got'"; fail=1; fi
 git init -q -b solo "$tmp/solo" && ( cd "$tmp/solo" && echo x > only && git add only && git commit -q -m only && mkdir .fidfab && : > .fidfab/run.env && echo .fidfab/ >> .git/info/exclude )
 got="$(cd "$tmp/solo" && fidfab-diff --names 2>/dev/null)" || got="<failed>"
 if [[ "$got" == only ]]; then echo "ok   fidfab-diff of a one-commit checkout with no base branch is the whole checkout"; else echo "FAIL fidfab-diff of a one-commit checkout: got '$got'"; fail=1; fi
