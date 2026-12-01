@@ -31,6 +31,8 @@ case "${1:-}" in
     # this run's checkpoints without one (a fork's) are passed over; a checkpoint of the run it was forked
     # from without one is a failed save, and the notes before it are stale (the reviews of an older version,
     # say), so the search ends there, as it does at a start checkpoint: however many checkpoints the fork made.
+    # A new run never gets here: bootstrap, its first stage (validate-workflows.sh checks it), writes
+    # run.env before any helper reads it, with or without a start checkpoint (Fabro 0.423 makes one).
     [[ "$(git branch --show-current 2>/dev/null)" =~ ^fabro/run/([0-9A-Za-z]+)$ ]] || exit 1
     current="${BASH_REMATCH[1]}" fetched=" "
     # Out of git before anything is restored or written: the checkpoints must not take .fidfab/.

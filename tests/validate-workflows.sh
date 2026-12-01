@@ -16,6 +16,12 @@ export PATH="$HOME/.fabro/bin:$PATH"
 for wf in "$here"/.fabro/workflows/*/workflow.fabro; do
   grep -qE '^ *graph \[.*on_failure="exit"' "$wf" || { echo "$wf: graph [...] lacks on_failure=\"exit\"" >&2; exit 1; }
 done
+# bootstrap is every workflow's first stage: it writes .fidfab/run.env before any helper reads it, so a
+# new run never restores the .fidfab/ of the run its branch came from, whether or not Fabro makes a
+# checkpoint for the start node.
+for wf in "$here"/.fabro/workflows/*/workflow.fabro; do
+  grep -qE '^ *start -> bootstrap( |$)' "$wf" || { echo "$wf: the first stage is not bootstrap" >&2; exit 1; }
+done
 # .fidfab/ is noted with each checkpoint, so that a fork finds it again.
 # Each hook entry is read whole: a stage_complete and a stage_failed hook, each a blocking
 # `fidfab-state save`. [run.checkpoint] exclude_globs keeps Fabro's hook context files out, and
