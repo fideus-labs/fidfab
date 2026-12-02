@@ -13,8 +13,8 @@
    - a concise, descriptive **title** that summarises the change;
    - a **description** with sections: *What changed*, *Why* (based on the task context:
      "{{ goal }}"), *Implementation notes* (important details, trade-offs, follow-ups),
-     *Verification* (tests added, review stages that ran: coverage, Codex review, Claude
-     review, CodeRabbit or built-in review, security review, and the personal-data
+     *Verification* (tests added, review stages that ran: coverage, ponytail review, Codex
+     review, Claude review, CodeRabbit or built-in review, security review, and the personal-data
      decision with the audit result when it ran). A review record that says the review
      was skipped, or that another reviewer stood in (Claude's built-in review for CodeRabbit,
      DeepSeek for Codex, for the code or a roadmap's critique), goes first in *Verification*,

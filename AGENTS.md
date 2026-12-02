@@ -27,7 +27,8 @@ a Docker sandbox image and tests. Keep the following in mind.
   level from the agent and the role word in the node's `class` (`implement`, `review`,
   `security`, `verify`, `plan`, `git`, `decision`), so every agent node carries exactly one; a
   node whose class does not decide its level goes in the test's `override` table, as the verify
-  and address nodes of the Claude and Codex reviews do (`xhigh`).
+  and address nodes of the Claude and Codex reviews do (`xhigh`), and the ponytail review of the
+  simplify stage (`medium`).
 - `tests/test-logical-commits.sh` must pass after any change to `logical-commits.fabro`, its
   prompt, `fidfab-history-tree`, a workflow graph or the `[[run.hooks]]` of a `workflow.toml`
   (`validate-workflows.sh` runs it too). A workflow that imports `pr-steward.fabro` imports
@@ -35,8 +36,9 @@ a Docker sandbox image and tests. Keep the following in mind.
   the `run_complete` hook `fidfab-history-tree trim`.
 - `tests/test-pipeline-order.sh` must pass after any change to a workflow graph or to a prompt
   that addresses a review (`validate-workflows.sh` runs it too). `small`, `medium` and `verify`
-  run coverage, the Codex review, the Claude review, the CodeRabbit review, the security review,
-  the personal-data audit, commit and PR, the steward and the history rewrite, in that order;
+  run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
+  CodeRabbit review, the security review, the personal-data audit, commit and PR, the steward and
+  the history rewrite, in that order;
   the prompt that addresses a review names the response record of every review before it.
 - `tests/test-bootstrap.sh` must pass after any change to `fidfab-bootstrap`.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.

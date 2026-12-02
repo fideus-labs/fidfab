@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # test-pipeline-order.sh — offline check of the order the verification pipeline runs in.
 #
-# Policy: a workflow that verifies a diff (small, medium, verify) runs coverage, the Codex
-# review, the Claude review, the CodeRabbit review, the security review, the personal-data
-# audit, commit and PR, the PR steward and the history rewrite, in that order. The prompts
-# that name the reviews addressed before theirs agree with it.
+# Policy: a workflow that verifies a diff (small, medium, verify) runs coverage, the ponytail
+# review (simplify), the Codex review, the Claude review, the CodeRabbit review, the security
+# review, the personal-data audit, commit and PR, the PR steward and the history rewrite, in
+# that order. The prompts that name the reviews addressed before theirs agree with it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$here"
 
 # The stages, as the names of their components (components/<name>.fabro).
-want="coverage codex-review claude-review coderabbit-review security-review personal-data-audit commit-and-pr pr-steward logical-commits"
+want="coverage simplify codex-review claude-review coderabbit-review security-review personal-data-audit commit-and-pr pr-steward logical-commits"
 
 # pipeline <dot files...>: prints "<file>:<components>" for every file, the components it runs
 # from its coverage check on, following the only edge out of each until one leads to a node
@@ -40,7 +40,7 @@ pipeline() {
       n = 0; reviews = 0; again = 0
       for (id in comp) {
         if (comp[id] == "coverage") { at = id; n++ }
-        if (comp[id] ~ /-review$/) reviews++
+        if (comp[id] ~ /-review$/ || comp[id] == "simplify") reviews++
         imports[comp[id]]++
       }
       out = ""
@@ -111,6 +111,9 @@ fixture none '  // coverage [import="components/coverage.fabro"]
   "draft" -> steward -> done'
 fixture nocoverage '  codex [import="components/codex-review.fabro"]
   start -> codex -> done'
+# The ponytail review counts as a review.
+fixture simplifyonly '  simplify [import="components/simplify.fabro"]
+  start -> simplify -> done'
 fixture twice '  a [import="components/coverage.fabro"]
   b [import="components/coverage.fabro"]
   a -> b -> done'
@@ -146,12 +149,13 @@ fixture wrapped '  coverage [import="components/coverage.fabro"]
   claude   [import="components/claude-review.fabro"]
   coverage -> codex ->
     claude -> done'
-got="$(cd "$fix" && pipeline ok.fabro old.fabro none.fabro nocoverage.fabro twice.fabro fork.fabro loop.fabro \
-  quoted.fabro grouped.fabro entry.fabro again.fabro wrapped.fabro)"
+got="$(cd "$fix" && pipeline ok.fabro old.fabro none.fabro nocoverage.fabro simplifyonly.fabro twice.fabro \
+  fork.fabro loop.fabro quoted.fabro grouped.fabro entry.fabro again.fabro wrapped.fabro)"
 expected="ok.fabro:coverage codex-review claude-review
 old.fabro:coverage coderabbit-review codex-review claude-review
 none.fabro:
 nocoverage.fabro:?
+simplifyonly.fabro:?
 twice.fabro:?
 fork.fabro:coverage codex-review ?
 loop.fabro:coverage codex-review ?
@@ -182,8 +186,8 @@ done
 # it can say when a finding repeats one of theirs: its prompt names the response record of
 # every earlier review and of no later one. Stages in pipeline order; the CodeRabbit review
 # has two, the fix and the built-in review that stands in for it.
-records=(codex-review-response.md claude-review-response.md coderabbit-response.md)
-prompts=("address-codex" "address-claude" "coderabbit-review-fix claude-builtin-review")
+records=(ponytail-review-response.md codex-review-response.md claude-review-response.md coderabbit-response.md)
+prompts=("address-ponytail" "address-codex" "address-claude" "coderabbit-review-fix claude-builtin-review")
 for i in "${!prompts[@]}"; do
   for p in ${prompts[$i]}; do
     f="components/prompts/$p.md"

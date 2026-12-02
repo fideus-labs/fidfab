@@ -27,9 +27,10 @@
 
 - 🧭 **Understanding** -- plans and roadmaps you read and approve at a human gate, as many
   rounds as needed, before code is written.
-- 🔬 **Verification** -- a coverage check, Codex, Claude and CodeRabbit reviews, a security
-  review and a personal-data audit run over the diff; the findings of each review are
-  verified and addressed, with a Markdown record of the approach taken per finding.
+- 🔬 **Verification** -- a coverage check, a ponytail review, Codex, Claude and CodeRabbit
+  reviews, a security review and a personal-data audit run over the diff; the findings of
+  each review are verified and addressed, with a Markdown record of the approach taken per
+  finding.
 - 📌 **Reproducibility** -- a pinned Ubuntu 26.04 image with pixi and Rust toolchains, and
   every step recorded in the Fabro run log.
 - 🏠 **Local-first** -- a local Fabro server and local Docker containers; compilation and
@@ -73,6 +74,7 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 |---|---|
 | `bootstrap.fabro` | Materialises credentials, ensures the checkout (deepens Fabro's shallow clone, or clones from the image's baked-in repo), attaches warm caches, records base/head refs and the plan slug |
 | `coverage.fabro` | opus checks the diff for uncovered behaviour and adds tests |
+| `simplify.fabro` | fable reviews the diff with the `ponytail-review` skill of the [ponytail](https://github.com/DietrichGebert/ponytail) plugin (bugs, risks, load, missing tests, speed, and code that can go), then opus verifies each finding and implements the valid ones |
 | `preflight.fabro` | Before the run's work starts, tries each wall's tool for real (CodeRabbit logged in, Codex and DeepSeek answering), and Claude, which the other stages run on, and records their state in `.fidfab/reviews/preflight.md`; stops at a gate when CodeRabbit is down, no independent reviewer answers or Claude does not (out of its usage limit, logged out) (re-check, or run with it down, recorded) |
 | `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, DeepSeek (Fabro's own provider, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error); when both fail, a gate (retry, or continue without it, recorded in `.fidfab/reviews/`) |
 | `claude-review.fabro` | Same review by Claude (fable), then opus verifies and addresses |
@@ -108,10 +110,11 @@ The Claude Code and Codex stages use your subscriptions; Fabro-native steps defa
    `medium` and `large`, Claude Code (fable) first produces planning documents and pauses at a
    human gate; you approve or type feedback, as many rounds as needed.
 2. **Implement** -- Claude Code implements the approved plan in the sandbox.
-3. **Verify** -- the verification pipeline runs over the diff: a coverage check, then
-   Codex (terra), Claude (fable) and CodeRabbit reviews, a security review and the
-   personal-data audit. opus verifies and addresses the findings of each review and writes a
-   Markdown record of the approach taken per finding.
+3. **Verify** -- the verification pipeline runs over the diff: a coverage check, a ponytail
+   review (fable) that simplifies the change, then Codex (terra), Claude (fable) and
+   CodeRabbit reviews, a security review and the personal-data audit. opus verifies and
+   addresses the findings of each review and writes a Markdown record of the approach taken
+   per finding.
 4. **Ship** -- opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites
    the title and body from the actual diff and task context.
 5. **Steward** -- a loop (opus) addresses review threads, rebases on conflicts, fixes failing

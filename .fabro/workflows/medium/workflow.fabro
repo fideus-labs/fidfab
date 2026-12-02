@@ -20,6 +20,7 @@ digraph FidfabMedium {
 
   has_changes [label="Branch has changes?", script="fidfab-diff --has-changes", output_schema="routing"]
   coverage   [import="components/coverage.fabro"]
+  simplify   [import="components/simplify.fabro"]
   codex      [import="components/codex-review.fabro"]
   claude     [import="components/claude-review.fabro"]
   coderabbit [import="components/coderabbit-review.fabro"]
@@ -33,7 +34,7 @@ digraph FidfabMedium {
   start -> bootstrap -> preflight -> plan -> implement -> has_changes
   has_changes -> coverage [label="has-changes"]
   has_changes -> done     [label="no-changes"]
-  coverage -> codex -> claude -> coderabbit -> security -> personal -> ship -> steward
+  coverage -> simplify -> codex -> claude -> coderabbit -> security -> personal -> ship -> steward
   steward -> history -> done
   done -> exit
 }

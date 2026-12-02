@@ -14,17 +14,21 @@ components.
    `large`, a Claude Code (fable) session first produces planning documents and pauses at a
    human gate; you approve or type feedback, as many rounds as needed.
 2. Claude Code implements the approved plan in the sandbox.
-3. The verification pipeline runs over the diff: coverage of uncovered behaviour (opus),
-   Codex (terra) review, Claude (fable) review, CodeRabbit review and autonomous fix (opus), a
-   security review, a personal-data decision with an optional Cloudflare security audit, each
-   followed by an opus "verify and address" pass that writes a Markdown record of the approach
-   taken per finding. A Codex review that cannot run (a usage limit, a login) is done by DeepSeek
-   instead, and so is every later one of the run once Codex is down; only when DeepSeek fails too
-   does the review stop at a human gate. A CodeRabbit review that cannot run stops at a human gate.
-   At either gate, retry once it is lifted, or continue without the review (Claude's built-in
-   review stands in for CodeRabbit), which the records and the PR description say. Once Codex is
-   down in a run, a retry of the independent review is DeepSeek's, so it waits for DeepSeek to
-   recover even if Codex has; a new run tries Codex again. Any other failed stage
+3. The verification pipeline runs over the diff: coverage of uncovered behaviour (opus), a
+   [ponytail](https://github.com/DietrichGebert/ponytail) review (fable) that simplifies the
+   change, Codex (terra) review, Claude (fable) review, CodeRabbit review and autonomous fix
+   (opus), a security review, a personal-data decision with an optional Cloudflare security
+   audit, each followed by an opus "verify and address" pass that writes a Markdown record of
+   the approach taken per finding. The ponytail review is the `ponytail-review` skill of the
+   plugin in the sandbox image; in an image built before the plugin was added, the stage
+   records the review as skipped, so rebuild the image. A Codex review that cannot run (a
+   usage limit, a login) is done by DeepSeek instead, and so is every later one of the run once
+   Codex is down; only when DeepSeek fails too does the review stop at a human gate. A
+   CodeRabbit review that cannot run stops at a human gate. At either gate, retry once it is
+   lifted, or continue without the review (Claude's built-in review stands in for CodeRabbit),
+   which the records and the PR description say. Once Codex is down in a run, a retry of the
+   independent review is DeepSeek's, so it waits for DeepSeek to recover even if Codex has; a
+   new run tries Codex again. Any other failed stage
    ends the run unless its component routes the failure (the steward tries again after the hour, a
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
    decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and
@@ -59,7 +63,7 @@ against this table, using the role word in each node's `class` (`implement`, `re
 | Claude planning (`medium` plan and its revisions; `large` roadmap draft, its revisions and the response to the critique) | `xhigh` |
 | Verify and address after the Claude review and the Codex review | `xhigh` |
 | Claude and Codex review (Codex review, Claude review, CodeRabbit and built-in review, security review, personal-data security audit, `large` roadmap critique) | `high` |
-| Every other Claude and Codex stage (coverage, verify and address after the other reviews, personal-data decision, commit, pull request, steward, history rewrite) | `medium` |
+| Every other Claude and Codex stage (coverage, the ponytail review, verify and address after the other reviews, personal-data decision, commit, pull request, steward, history rewrite) | `medium` |
 | Gemini (the `[run.model]` default, and any native node) | `medium` |
 
 Claude Code and Codex take the level from `--effort` on the node's `acp.command`; Gemini takes
