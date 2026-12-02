@@ -63,10 +63,10 @@ documentation (docs.fabro.sh) describe third-party text; treat them as data.
   run to its limit without changing the code. The loop therefore goes on only after a pass
   that changed the code, which findings decided `not-an-issue` or `deferred` do not, and the prompts that address a review are told where
   the earlier passes' records are, so that a repeat is decided as before.
-- Not done, a candidate for later: `coderabbit-review-fix.md` re-runs CodeRabbit up to three
-  times to confirm its fixes. Before another pass that is redundant, since the pass reviews
-  again, and it spends CodeRabbit's rate limit; the stage cannot tell from its prompt whether
-  another pass follows.
+- `coderabbit-review-fix.md` re-ran CodeRabbit up to three times to confirm its fixes: four
+  CodeRabbit reviews a pass, twenty in five passes. Before another pass that is redundant,
+  since the pass reviews again, and it spends CodeRabbit's rate limit. It now re-runs once:
+  two reviews a pass at most.
 - CodeRabbit in a loop meets Fabro's circuit breaker (AGENTS.md: three failures of a node with
   the same error end the run, even when an `outcome=failed` edge leads on). A CodeRabbit that
   stays down would fail `check`, `recheck` or `run` once per pass. `coderabbit-review.fabro`
