@@ -5,8 +5,9 @@ built-in code review capability (the `/code-review` command from the official pl
 when available, otherwise `/review`; if neither is available in this session, perform an
 equivalent systematic review of the diff).
 
-The Codex and Claude reviews, in a workflow that runs them, have already been addressed
-(`.fidfab/reviews/codex-review-response.md`, `.fidfab/reviews/claude-review-response.md`).
+The ponytail, Codex and Claude reviews, in a workflow that runs them, have already been
+addressed (`.fidfab/reviews/ponytail-review-response.md`,
+`.fidfab/reviews/codex-review-response.md`, `.fidfab/reviews/claude-review-response.md`).
 Do not read them before you have saved your own findings (step 2); after that, note when a
 finding duplicates one already handled.
 

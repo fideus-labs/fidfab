@@ -27,7 +27,7 @@ a Docker sandbox image and tests. Keep the following in mind.
   level from the agent and the role word in the node's `class` (`implement`, `review`,
   `security`, `verify`, `plan`, `git`, `decision`), so every agent node carries exactly one; a
   node whose class does not decide its level goes in the test's `override` table, as the verify
-  and address nodes of the Claude and Codex reviews do (`xhigh`).
+  and address nodes of the Claude, Codex and ponytail reviews do (`xhigh`).
 - `tests/test-logical-commits.sh` must pass after any change to `logical-commits.fabro`, its
   prompt, `fidfab-history-tree`, a workflow graph or the `[[run.hooks]]` of a `workflow.toml`
   (`validate-workflows.sh` runs it too). A workflow that imports `pr-steward.fabro` imports
@@ -35,8 +35,9 @@ a Docker sandbox image and tests. Keep the following in mind.
   the `run_complete` hook `fidfab-history-tree trim`.
 - `tests/test-pipeline-order.sh` must pass after any change to a workflow graph or to a prompt
   that addresses a review (`validate-workflows.sh` runs it too). `small`, `medium` and `verify`
-  run coverage, the Codex review, the Claude review, the CodeRabbit review, the security review,
-  the personal-data audit, commit and PR, the steward and the history rewrite, in that order;
+  run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
+  CodeRabbit review, the security review, the personal-data audit, commit and PR, the steward and
+  the history rewrite, in that order;
   the prompt that addresses a review names the response record of every review before it.
 - `tests/test-bootstrap.sh` must pass after any change to `fidfab-bootstrap`.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
@@ -152,6 +153,13 @@ a Docker sandbox image and tests. Keep the following in mind.
   `context.pr_status`, which `fidfab-pr-status` sets to its label. Script nodes cannot read
   the context, so `fidfab-pr-status` also writes the head it checked to
   `.fidfab/reviews/pr-head` for `fidfab-history-tree record`.
+- The image installs ponytail as a Claude Code plugin and sets `PONYTAIL_DEFAULT_MODE=off`: at a
+  level, the plugin's `SessionStart` hook puts the ponytail ruleset into every Claude session.
+  A stage that wants ponytail names one of its skills instead (`ponytail:ponytail-review` in
+  `review-ponytail.md`); `tests/test-tools.sh` and `tests/test-claude-acp.sh` check both.
+  Every `claude plugin …` command is a start of Claude Code, which writes a machine and a user
+  ID to `~/.claude.json` (`claude --version` does not): the Dockerfile puts the file back after
+  the install, and `fidfab-doctor`, which runs in the build, reads `installed_plugins.json`.
 - `[environments.*]` tables in `workflow.toml` only serve `fabro validate`; they are not sent to
   the server, and `fabro run` ignores `[run.environment] id` (Fabro 0.396). The environment must
   be in the server catalog (`scripts/setup.sh environment`) and selected with
