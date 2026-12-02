@@ -9,7 +9,7 @@
 #
 # Environment overrides: FIDFAB_IMAGE (default fidfab:latest), UBUNTU_VERSION,
 # NODE_MAJOR, RUST_TOOLCHAIN, CLAUDE_CODE_VERSION, CODEX_VERSION,
-# CLAUDE_AGENT_ACP_VERSION, CODEX_ACP_VERSION, DOCKER_BUILD_EXTRA_ARGS.
+# CLAUDE_AGENT_ACP_VERSION, CODEX_ACP_VERSION, PONYTAIL_REF, DOCKER_BUILD_EXTRA_ARGS.
 #
 # Unless CLAUDE_CODE_VERSION / CODEX_VERSION is set, the image gets a claude / codex at
 # least as new as this host's: see the floor step below.
@@ -71,7 +71,7 @@ for pin in claude:CLAUDE_CODE_VERSION codex:CODEX_VERSION; do
     printf -v "$var" '>=%s' "$host_version"
   fi
 done
-for var in UBUNTU_VERSION NODE_MAJOR RUST_TOOLCHAIN CLAUDE_CODE_VERSION CODEX_VERSION CLAUDE_AGENT_ACP_VERSION CODEX_ACP_VERSION; do
+for var in UBUNTU_VERSION NODE_MAJOR RUST_TOOLCHAIN CLAUDE_CODE_VERSION CODEX_VERSION CLAUDE_AGENT_ACP_VERSION CODEX_ACP_VERSION PONYTAIL_REF; do
   if [[ -n "${!var:-}" ]]; then args+=(--build-arg "$var=${!var}"); fi
 done
 # shellcheck disable=SC2206

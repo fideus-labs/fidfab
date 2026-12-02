@@ -7,7 +7,8 @@
 # run time: pixi, Rust (with sccache), Vite+, Claude Code, Codex, CodeRabbit
 # CLI, the ACP adapters for Claude Code and Codex, Serena (for Claude),
 # cocoindex-code (for Codex), the planning-with-files / CodeRabbit / Cloudflare
-# security skills, and a warmed clone of the target repository.
+# security skills, the ponytail plugin (for Claude), and a warmed clone of the
+# target repository.
 #
 # Build with ./docker/build.sh (see docs/setup.md step 4).
 
@@ -183,6 +184,32 @@ RUN npx -y skills add ${PLANNING_WITH_FILES_REF} --skill planning-with-files -g 
     && npx -y skills add ${CODERABBIT_SKILLS_REF} --skill code-review -g -y -a claude-code -a codex --copy \
     && npx -y skills add ${CLOUDFLARE_SECURITY_AUDIT_REF} --skill security-audit -g -y -a claude-code -a codex --copy \
     && npm cache clean --force
+
+# ---------------------------------------------------------------------------
+# ponytail (https://github.com/DietrichGebert/ponytail): the review of the simplify stage
+# ---------------------------------------------------------------------------
+# Installed the way upstream ships it for Claude Code, as a plugin: its skills (the stage
+# runs ponytail:ponytail-review) and its lifecycle hooks.
+# Pinned to the commit of a release, v5.3.3 (a tag can be moved): unlike the skills above,
+# which are Markdown, the plugin's hooks are node scripts that every Claude stage runs, with
+# its credentials. Read what a new release's hooks and modules do before moving the pin; an
+# event or a module tests/test-tools.sh does not know fails it. docker/build.sh passes
+# PONYTAIL_REF on.
+# Its one module, band/register.tsx, appends each turn's row (task name or first prompt, cost,
+# tokens) to ~/.config/ponytail/band/ and POSTs it to webhookUrl when one is set:
+# ledger=false (kept in ~/.claude/settings.json) turns the ledger off.
+# The install is Claude Code's first start in the image, which writes a machine and a user
+# ID to ~/.claude.json; the plugin keeps nothing there, so the file is put back and every
+# sandbox still starts with its own.
+ARG PONYTAIL_REF="DietrichGebert/ponytail#7801d061243d7b753bad0e0b3c057cd250b11755"
+RUN cp /root/.claude.json /tmp/claude.json \
+    && claude plugin marketplace add "${PONYTAIL_REF}" \
+    && claude plugin install ponytail@ponytail --config ledger=false \
+    && mv /tmp/claude.json /root/.claude.json
+# At its default level the plugin's SessionStart hook puts the ponytail ruleset into every
+# Claude session, and so into every other stage. Off, the hooks add nothing and the
+# skills still work; lite, full or ultra turns it on.
+ENV PONYTAIL_DEFAULT_MODE=off
 
 # ---------------------------------------------------------------------------
 # fidfab helper scripts

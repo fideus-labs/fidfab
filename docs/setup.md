@@ -119,9 +119,22 @@ Codex, the
 [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp), the
 [CodeRabbit CLI](https://docs.coderabbit.ai/cli/overview), [Serena](https://github.com/oraios/serena)
 wired into Claude Code as an MCP server, [cocoindex-code](https://github.com/cocoindex-io/cocoindex-code)
-wired into Codex as an MCP server, and the planning-with-files, CodeRabbit code-review and
-Cloudflare security-audit skills for both agents. The `gh` and `docker` CLIs are present for the
-PR stages. Pin versions with `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `RUST_TOOLCHAIN`, etc.
+wired into Codex as an MCP server, the planning-with-files, CodeRabbit code-review and
+Cloudflare security-audit skills for both agents, and the
+[ponytail](https://github.com/DietrichGebert/ponytail) plugin for Claude Code. The `gh` and
+`docker` CLIs are present for the PR stages. Pin versions with `CLAUDE_CODE_VERSION`,
+`CODEX_VERSION`, `RUST_TOOLCHAIN`, `PONYTAIL_REF`, etc.
+
+The ponytail plugin brings its skills and its lifecycle hooks. The simplify stage runs one of
+the skills, `ponytail-review`. The hooks would put ponytail's ruleset into every Claude Code
+session, so the image sets ponytail's level to off (`PONYTAIL_DEFAULT_MODE=off`): no stage is
+given the ruleset. The skills stay on offer in every Claude Code session, like the other
+skills in the image. Its task-board module would write each turn's prompt and cost to
+`~/.config/ponytail/band/`, so the image installs it with `ledger=false` and sets no webhook.
+The hooks and the module are code that every Claude Code stage runs, so the plugin is
+pinned to the commit of a release, 5.3.3 (`PONYTAIL_REF` in the Dockerfile); `build.sh` passes
+an override on (`PONYTAIL_REF='DietrichGebert/ponytail#<tag or commit>'`), and
+`fidfab-doctor` shows the version and commit an image carries.
 
 Claude Code and Codex default to `latest`, which Docker's layer cache freezes at whatever was
 latest when the layer was built. So `build.sh` passes the version of `claude` and `codex` on

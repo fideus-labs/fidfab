@@ -152,6 +152,13 @@ a Docker sandbox image and tests. Keep the following in mind.
   `context.pr_status`, which `fidfab-pr-status` sets to its label. Script nodes cannot read
   the context, so `fidfab-pr-status` also writes the head it checked to
   `.fidfab/reviews/pr-head` for `fidfab-history-tree record`.
+- The image installs ponytail as a Claude Code plugin and sets `PONYTAIL_DEFAULT_MODE=off`: at a
+  level, the plugin's `SessionStart` hook puts the ponytail ruleset into every Claude session.
+  A stage that wants ponytail names one of its skills instead (`ponytail:ponytail-review` in
+  `review-ponytail.md`); `tests/test-tools.sh` and `tests/test-claude-acp.sh` check both.
+  Every `claude plugin …` command is a start of Claude Code, which writes a machine and a user
+  ID to `~/.claude.json` (`claude --version` does not): the Dockerfile puts the file back after
+  the install, and `fidfab-doctor`, which runs in the build, reads `installed_plugins.json`.
 - `[environments.*]` tables in `workflow.toml` only serve `fabro validate`; they are not sent to
   the server, and `fabro run` ignores `[run.environment] id` (Fabro 0.396). The environment must
   be in the server catalog (`scripts/setup.sh environment`) and selected with

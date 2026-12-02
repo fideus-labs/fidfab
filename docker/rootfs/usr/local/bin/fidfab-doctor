@@ -38,6 +38,12 @@ report="$(
   ver "docker cli"        docker --version
   printf '%-22s %s\n' "skills (claude)" "$(ls "$HOME/.claude/skills" 2>/dev/null | tr '\n' ' ')"
   printf '%-22s %s\n' "skills (codex)"  "$(ls "$HOME/.agents/skills" 2>/dev/null | tr '\n' ' ')"
+  # Read from the file: `claude plugin list` is a start of Claude Code, which writes a machine
+  # and a user ID to ~/.claude.json, and this runs while the image is built. The version and
+  # commit say which code the plugin's hooks run.
+  ver "plugins (claude)"  jq -er '[.plugins | to_entries[] | .value[0] as $p
+    | "\(.key) \($p.version // "?")" + if $p.gitCommitSha then " @ \($p.gitCommitSha[0:12])" else "" end]
+    | join(", ") | select(. != "")' "$HOME/.claude/plugins/installed_plugins.json"
   if [[ -d "${FIDFAB_REPO:-/opt/fidfab/repo}/.git" ]]; then
     printf '%-22s %s\n' "baked repo" "$(git -C "${FIDFAB_REPO:-/opt/fidfab/repo}" remote get-url origin) @ $(git -C "${FIDFAB_REPO:-/opt/fidfab/repo}" rev-parse --short HEAD)"
   else

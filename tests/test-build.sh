@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # test-build.sh — host-side check that docker/build.sh passes the host's claude / codex
 # version to the build as a floor (">=<version>") unless the version is set by hand, and
-# that the Dockerfile quotes the specs that receive it, and that a host git URL rewrite
-# reaches the build only when it is safe to. Stubs docker, claude and codex.
+# that the Dockerfile quotes the specs that receive it, that PONYTAIL_REF reaches the build
+# when set, and that a host git URL rewrite reaches the build only when it is safe to. Stubs
+# docker, claude and codex.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,7 +19,7 @@ printf '#!/usr/bin/env bash\necho "${HOST_claude:?}"\n' > "$tmp/bin/claude"
 printf '#!/usr/bin/env bash\necho "${HOST_codex:?}"\n'  > "$tmp/bin/codex"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" FIDFAB_TEST_LOG="$tmp/calls"
-unset CLAUDE_CODE_VERSION CODEX_VERSION
+unset CLAUDE_CODE_VERSION CODEX_VERSION PONYTAIL_REF
 export HOST_claude="2.1.325 (Claude Code)" HOST_codex="codex-cli 0.154.0"
 
 fail=0
@@ -34,6 +35,16 @@ check "explicit CLAUDE_CODE_VERSION wins" "CLAUDE_CODE_VERSION=latest CODEX_VERS
 
 HOST_claude="" docker/build.sh >/dev/null
 check "host claude prints no version -> no floor for it" "CODEX_VERSION=>=0.154.0 "
+
+# The ponytail plugin's ref is pinned in the Dockerfile; an override reaches the build.
+ref_check() { # name, expected PONYTAIL_REF build arg or "" for none
+  local got; got="$(grep -E '^PONYTAIL_REF=' "$FIDFAB_TEST_LOG.all" || true)"
+  if [[ "$got" == "$2" ]]; then echo "ok   $1"; else echo "FAIL $1: ${got:-no PONYTAIL_REF}"; fail=1; fi
+}
+docker/build.sh >/dev/null
+ref_check "no PONYTAIL_REF -> the Dockerfile's pin" ""
+PONYTAIL_REF='DietrichGebert/ponytail#v5.3.3' docker/build.sh >/dev/null
+ref_check "PONYTAIL_REF -> passed to the build" "PONYTAIL_REF=DietrichGebert/ponytail#v5.3.3"
 
 # A host insteadOf rewrite of the URL reaches the build only when the rewritten URL is plain
 # HTTPS and reads anonymously; otherwise the SSH URL and the ssh-agent are kept. The git stub

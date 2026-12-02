@@ -36,6 +36,51 @@ check test -f "$HOME/.claude/settings.json"
 check test -f "$HOME/.codex/config.toml"
 check grep -q serena "$HOME/.claude.json"
 check grep -q cocoindex-code "$HOME/.codex/config.toml"
+# Installing the ponytail plugin started Claude Code during the build; the machine and user ID
+# that start wrote are not in the image. Checked before this test starts Claude Code itself.
+check bash -c '! grep -Eq "machineID|userID" "$HOME/.claude.json"'
+# The ponytail plugin is installed and enabled for Claude Code, with the review skill the
+# simplify stage runs.
+ponytail="$(claude plugin list --json 2>/dev/null | jq -r '.[] | select(.id == "ponytail@ponytail" and .enabled) | .installPath' || true)"
+check test -f "$ponytail/skills/ponytail-review/SKILL.md"
+# The image keeps ponytail's level off (PONYTAIL_DEFAULT_MODE): no hook the plugin registers
+# adds to a stage's session or leaves state behind, while at a level the SessionStart hook puts
+# the ponytail ruleset into every Claude session. The hooks are those of the files the plugin's
+# plugin.json names and of hooks/hooks.json, which Claude Code reads unnamed; one line each,
+# <event> <type> <command>. An event, hook type or module not known here fails, so that a
+# release that adds one is read before the image takes it (PONYTAIL_REF in the Dockerfile).
+ponytail_hook_files="$(cd "$ponytail" && { jq -r '.hooks // [] | if type == "array" then .[] else . end
+    | if type == "string" then . else error("inline hooks") end' .claude-plugin/plugin.json || exit 1
+  if [[ -f hooks/hooks.json ]]; then echo hooks/hooks.json; fi; } | sort -u)" || ponytail_hook_files=""
+ponytail_hooks="$(cd "$ponytail" && xargs -r jq -r '.hooks | to_entries[] | .key as $e | .value[].hooks[]
+  | [$e, .type, .command // ""] | @tsv' <<<"$ponytail_hook_files")" || ponytail_hooks=""
+check test "$(cut -f1,2 <<<"$ponytail_hooks" | sort -u | tr '\t\n' ': ')" \
+  = "SessionStart:command SubagentStart:command UserPromptSubmit:command "
+# The one module (band/register.tsx) writes a row per turn to a ledger and to webhookUrl; the
+# Dockerfile installs with ledger=false and sets no webhook.
+check test "$(cd "$ponytail" && xargs -r jq -r '.modules // [] | .[]' <<<"$ponytail_hook_files" | sort -u | tr '\n' ' ')" \
+  = "./band/register.tsx "
+check test "$(jq -c '.pluginConfigs["ponytail@ponytail"].options' "$HOME/.claude/settings.json")" = '{"ledger":false}'
+# ponytail_hook_output <level> <event>: runs every hook the plugin registers for the event as
+# Claude Code would, with a stage's first prompt, in a scratch config directory (a level writes
+# its state there); prints their output and the files they left, and fails if one fails.
+ponytail_hook_output() {
+  local dir event cmd rc=0
+  dir="$(mktemp -d)"
+  while IFS=$'\t' read -r event _ cmd; do
+    [[ "$event" == "$2" ]] || continue
+    (cd "$dir" && printf '{"hook_event_name":"%s","source":"startup","prompt":"Goal: add a stage","agent_type":"general-purpose"}' "$2" \
+      | PONYTAIL_DEFAULT_MODE="$1" CLAUDE_CONFIG_DIR="$dir" CLAUDE_PLUGIN_ROOT="$ponytail" bash -c "$cmd") || rc=1
+  done <<<"$ponytail_hooks"
+  ls -A "$dir"; rm -rf "$dir"; return "$rc"
+}
+# The image itself sets the level off (ENV in the Dockerfile); the checks below then run the
+# hooks at a level of their own choosing.
+check test "${PONYTAIL_DEFAULT_MODE-unset}" = off
+ponytail_hook_silent() { local out; out="$(ponytail_hook_output off "$1")" && [[ -z "$out" ]]; }
+ponytail_hook_active() { local out; out="$(ponytail_hook_output full SessionStart)" && [[ "$out" == *"PONYTAIL MODE ACTIVE"* ]]; }
+for event in SessionStart SubagentStart UserPromptSubmit; do check ponytail_hook_silent "$event"; done
+check ponytail_hook_active
 # Vite+ ships node/npm shims in its fallback-bin; the system Node must win.
 check bash -c '[ "$(command -v node)" = /usr/bin/node ]'
 # The build-time manifest is written by fidfab-doctor; every tool must be found.
