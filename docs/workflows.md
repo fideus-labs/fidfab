@@ -61,9 +61,9 @@ against this table, using the role word in each node's `class` (`implement`, `re
 |---|---|
 | Claude implementation (`small` and `medium` `implement`) | `xhigh` |
 | Claude planning (`medium` plan and its revisions; `large` roadmap draft, its revisions and the response to the critique) | `xhigh` |
-| Verify and address after the Claude review and the Codex review | `xhigh` |
-| Claude and Codex review (Codex review, Claude review, CodeRabbit and built-in review, security review, personal-data security audit, `large` roadmap critique) | `high` |
-| Every other Claude and Codex stage (coverage, the ponytail review, verify and address after the other reviews, personal-data decision, commit, pull request, steward, history rewrite) | `medium` |
+| Verify and address after the Claude review, the Codex review and the ponytail review | `xhigh` |
+| Claude and Codex review (ponytail review, Codex review, Claude review, CodeRabbit and built-in review, security review, personal-data security audit, `large` roadmap critique) | `high` |
+| Every other Claude and Codex stage (coverage, verify and address after the other reviews, personal-data decision, commit, pull request, steward, history rewrite) | `medium` |
 | Gemini (the `[run.model]` default, and any native node) | `medium` |
 
 Claude Code and Codex take the level from `--effort` on the node's `acp.command`; Gemini takes

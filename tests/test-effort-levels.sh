@@ -2,12 +2,11 @@
 # test-effort-levels.sh — offline check of the effort level every agent stage runs at.
 #
 # Policy: Claude implementation and planning stages run at xhigh, as do the verify and
-# address stages of the Claude and Codex reviews; Claude and Codex review stages run at
-# high, and so does DeepSeek's review when it stands in for Codex; the ponytail review of
-# the simplify stage runs at medium, as does every other Claude, Codex and DeepSeek stage,
-# and Gemini. Every agent node must set its effort explicitly so that no stage inherits an
-# agent default, and carry one role word in its class from which the expected level is
-# derived.
+# address stages of the Claude, Codex and ponytail reviews; Claude and Codex review stages
+# run at high, and so does DeepSeek's review when it stands in for Codex; every other
+# Claude, Codex and DeepSeek stage runs at medium, and so does Gemini. Every agent node must
+# set its effort explicitly so that no stage inherits an agent default, and carry one role
+# word in its class from which the expected level is derived.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$here"
@@ -15,11 +14,11 @@ cd "$here"
 # The expected level is derived from the agent and the role word in the node's class
 # (expected_effort below). Nodes whose class does not decide it go here as
 # [<file>:<node>]=<level>: the verify role runs at medium, except where it addresses the
-# Claude and Codex reviews, and the review role at high, except for the ponytail review.
+# Claude, Codex and ponytail reviews.
 declare -A override=(
   [components/claude-review.fabro:address]=xhigh
   [components/codex-review.fabro:address]=xhigh
-  [components/simplify.fabro:review]=medium
+  [components/simplify.fabro:address]=xhigh
 )
 
 # Role words a node class may carry. An agent node without exactly one fails, so a new

@@ -27,8 +27,7 @@ a Docker sandbox image and tests. Keep the following in mind.
   level from the agent and the role word in the node's `class` (`implement`, `review`,
   `security`, `verify`, `plan`, `git`, `decision`), so every agent node carries exactly one; a
   node whose class does not decide its level goes in the test's `override` table, as the verify
-  and address nodes of the Claude and Codex reviews do (`xhigh`), and the ponytail review of the
-  simplify stage (`medium`).
+  and address nodes of the Claude, Codex and ponytail reviews do (`xhigh`).
 - `tests/test-logical-commits.sh` must pass after any change to `logical-commits.fabro`, its
   prompt, `fidfab-history-tree`, a workflow graph or the `[[run.hooks]]` of a `workflow.toml`
   (`validate-workflows.sh` runs it too). A workflow that imports `pr-steward.fabro` imports

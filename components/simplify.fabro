@@ -7,10 +7,10 @@ digraph Simplify {
   exit  [shape=Msquare,  label="Exit"]
 
   review  [label="Ponytail review (Claude fable)", class="claude fable review",
-           backend="acp", acp.command="fidfab-claude-acp --model fable --effort medium",
+           backend="acp", acp.command="fidfab-claude-acp --model fable --effort high",
            prompt="@prompts/review-ponytail.md"]
   address [label="Verify & implement (Claude opus)", class="claude opus verify",
-           backend="acp", acp.command="fidfab-claude-acp --model opus --effort medium",
+           backend="acp", acp.command="fidfab-claude-acp --model opus --effort xhigh",
            prompt="@prompts/address-ponytail.md"]
   done    [shape=diamond, label="Ponytail review addressed"]
 
