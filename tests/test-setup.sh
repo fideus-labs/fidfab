@@ -84,6 +84,32 @@ if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml") <(grep -v '^$' "$tmp/ca
    [[ "$out" == *'renamed vertex-gemini-4-carbon'* && "$out" != *'lacks'* ]]; then
   echo "ok   litellm step renames a Carbon row to Neon"
 else echo "FAIL litellm step left a Carbon row: $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbonhome/.fabro/settings.toml"; fail=1; fi
+# The quoted spelling, as the step itself wrote it before Neon, is renamed the same way.
+mkdir -p "$tmp/quotedhome/.fabro"
+sed -e 's/models\."vertex-gemini-4-neon"/models."vertex-gemini-4-carbon"/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/quotedhome/.fabro/settings.toml"
+out="$(HOME="$tmp/quotedhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml") <(grep -v '^$' "$tmp/quotedhome/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* && -f "$tmp/quotedhome/.fabro/settings.toml.bak" ]]; then
+  echo "ok   litellm step renames a quoted Carbon row to Neon and keeps a backup"
+else echo "FAIL litellm step left a quoted Carbon row: $out"; fail=1; fi
+# A file that already has a Neon row keeps its Carbon row: renaming it would make a duplicate table.
+mkdir -p "$tmp/bothhome/.fabro"
+{ cat "$tmp/home/.fabro/settings.toml"
+  printf '\n[llm.providers.litellm.models."vertex-gemini-4-carbon"]\napi_model = "gemini-4-carbon"\n'; } > "$tmp/bothhome/.fabro/settings.toml"
+cp "$tmp/bothhome/.fabro/settings.toml" "$tmp/both.before"
+out="$(HOME="$tmp/bothhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if cmp -s "$tmp/both.before" "$tmp/bothhome/.fabro/settings.toml" && [[ "$out" != *'renamed'* ]]; then
+  echo "ok   litellm step leaves a Carbon row alone next to a Neon one"
+else echo "FAIL litellm step renamed Carbon although Neon was there: $out"; fail=1; fi
+# Every native LiteLLM node pins a model the step registers, whose api_model the proxy serves.
+proxied="$(sed -n 's/^ *- model_name: *//p' docker/litellm/config.yaml)"
+for m in $(grep -rhoE 'model="vertex-[^"]+"' components .fabro/workflows/*/workflow.fabro | sort -u | sed 's/model="//; s/"$//'); do
+  api="$(awk -v h="[llm.providers.litellm.models.\"$m\"]" '$0 == h { s = 1; next } /^\[/ { s = 0 }
+          s && /^api_model = / { gsub(/^api_model = "|"$/, ""); print; exit }' "$tmp/home/.fabro/settings.toml")"
+  if [[ -n "$api" ]] && grep -qxF -- "$api" <<<"$proxied"; then echo "ok   workflow model $m is registered and served as $api"
+  else echo "FAIL workflow model $m: catalog api_model '${api}' not a model_name in docker/litellm/config.yaml"; fail=1; fi
+done
 # A block written before the reasoning_effort keys existed is left alone, but the step says so.
 mkdir -p "$tmp/oldhome/.fabro"
 grep -vF 'protocol_options = ' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
