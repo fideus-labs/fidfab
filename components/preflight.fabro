@@ -1,8 +1,10 @@
 // Component: preflight
-// Before a run spends anything, each wall's tool is tried for real: CodeRabbit logged in,
-// Codex and DeepSeek answering. Their state goes to .fidfab/reviews/preflight.md. A wall is
-// down when CodeRabbit is (Claude's built-in review would stand in for it) or when neither
-// Codex nor DeepSeek answers (no independent review): the run then stops at a gate. Codex
+// Before the run's work starts, each wall's tool is tried for real (one short request each): CodeRabbit logged in,
+// Codex and DeepSeek answering, and so is Claude, which every other stage runs on. Their state
+// goes to .fidfab/reviews/preflight.md. A wall is down when CodeRabbit is (Claude's built-in
+// review would stand in for it) or when neither Codex nor DeepSeek answers (no independent
+// review): the run then stops at a gate, as it does when Claude does not answer (out of its
+// usage limit, logged out), since the run would end at its first Claude stage. Codex
 // alone down is only recorded, since DeepSeek reviews in its place (codex-review.fabro), and
 // set in context.walls_codex, which sends every review of the run to DeepSeek directly.
 digraph Preflight {
@@ -11,6 +13,10 @@ digraph Preflight {
 
   coderabbit    [label="CodeRabbit logged in?", script="fidfab-walls coderabbit", retry_policy="none",
                  output_schema="routing"]
+  claude        [label="Claude answers? (Claude opus)", class="claude opus verify",
+                 backend="acp", acp.command="fidfab-claude-acp --model opus --effort medium",
+                 prompt="@prompts/preflight-claude.md", retry_policy="none"]
+  claude_down   [label="Claude did not answer", script="fidfab-walls down claude", output_schema="routing"]
   codex         [label="Codex answers? (Codex terra)", class="codex terra verify",
                  backend="acp", acp.command="fidfab-codex-acp --model terra --effort medium",
                  prompt="@prompts/preflight-codex.md", retry_policy="none"]
@@ -21,11 +27,14 @@ digraph Preflight {
   deepseek_down [label="DeepSeek did not answer", script="fidfab-walls down deepseek", output_schema="routing"]
   verdict       [label="Are the walls up?", script="fidfab-walls verdict", retry_policy="none"]
   gate          [shape=hexagon,
-                 label="A wall is down before the run (see the verdict above): CodeRabbit is not logged in, or neither Codex nor DeepSeek answers. Re-check once it is fixed, or run with it down, which .fidfab/reviews/preflight.md and the report will say. Typed text re-checks."]
+                 label="A wall is down before the run (see the verdict above): Claude does not answer, CodeRabbit is not logged in, or neither Codex nor DeepSeek answers. Re-check once it is fixed, or run with it down (without Claude, the run ends at its first Claude stage), which .fidfab/reviews/preflight.md and the report will say. Typed text re-checks."]
   continued     [label="Record the walls a person ran without", script="fidfab-walls continued"]
   done          [shape=diamond, label="Walls checked"]
 
-  start -> coderabbit -> codex
+  start -> coderabbit -> claude
+  claude -> claude_down [condition="outcome=failed"]
+  claude -> codex
+  claude_down -> codex
   codex -> codex_down [condition="outcome=failed"]
   codex -> codex_seen
   codex_seen -> deepseek
