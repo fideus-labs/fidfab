@@ -7,7 +7,8 @@
   comment on changed lines.
 - Use Serena for symbol-level navigation.
 - This is an independent second review: do **not** read `.fidfab/reviews/codex-review.md`
-  or the other review files before you have written your own findings.
+  or the other review files, those of a review loop's earlier passes in
+  `.fidfab/reviews-<n>/` included, before you have written your own findings.
 - Write the findings list to `.fidfab/reviews/claude-review.md`. Start the file with one
   line stating the number of findings per severity. If there are no findings, write
   `No findings.` and explain briefly what you checked.

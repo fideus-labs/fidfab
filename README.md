@@ -30,7 +30,8 @@
 - 🔬 **Verification** -- a coverage check, a ponytail review, Codex, Claude and CodeRabbit
   reviews, a security review and a personal-data audit run over the diff; the findings of
   each review are verified and addressed, with a Markdown record of the approach taken per
-  finding.
+  finding. The Codex, Claude and CodeRabbit reviews run again, up to five passes, while the
+  findings of a pass still changed the code.
 - 📌 **Reproducibility** -- a pinned Ubuntu 26.04 image with pixi and Rust toolchains, and
   every step recorded in the Fabro run log.
 - 🏠 **Local-first** -- a local Fabro server and local Docker containers; compilation and
@@ -76,9 +77,10 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 | `coverage.fabro` | opus checks the diff for uncovered behaviour and adds tests |
 | `simplify.fabro` | fable reviews the diff with the `ponytail-review` skill of the [ponytail](https://github.com/DietrichGebert/ponytail) plugin (bugs, risks, load, missing tests, speed, and code that can go), then opus verifies each finding and implements the valid ones |
 | `preflight.fabro` | Before the run's work starts, tries each wall's tool for real (CodeRabbit logged in, Codex and DeepSeek answering), and Claude, which the other stages run on, and records their state in `.fidfab/reviews/preflight.md`; stops at a gate when CodeRabbit is down, no independent reviewer answers or Claude does not (out of its usage limit, logged out) (re-check, or run with it down, recorded) |
-| `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, DeepSeek (Fabro's own provider, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error); when both fail, a gate (retry, or continue without it, recorded in `.fidfab/reviews/`) |
+| `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, DeepSeek (Fabro's own provider, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error, however many retries worked between); when both fail, a gate (retry once the limit is lifted, since DeepSeek's third failure in the run ends it, or continue without it, recorded in `.fidfab/reviews/`) |
 | `claude-review.fabro` | Same review by Claude (fable), then opus verifies and addresses |
-| `coderabbit-review.fabro` | `coderabbit review --agent` in a script node that fails unless the review completed; if CodeRabbit is not logged in it waits 3 minutes and checks again; a review that cannot run stops at a gate (retry, or Claude's built-in code review, recorded as such); opus fixes issues following section "4. Fix Issues (Autonomous Workflow)" of the [CodeRabbit code-review skill](https://github.com/coderabbitai/skills) |
+| `coderabbit-review.fabro` | `coderabbit review --agent` in a script node that routes to a gate unless the review completed (routes, not fails: Fabro ends a run at a node's third failure, however many retries worked between); if CodeRabbit is not logged in it waits 3 minutes and checks again; a review that cannot run stops at a gate (retry, or Claude's built-in code review, recorded as such, which then does every later review of the run too); opus fixes issues following section "4. Fix Issues (Autonomous Workflow)" of the [CodeRabbit code-review skill](https://github.com/coderabbitai/skills) |
+| `review-loop.fabro` | The three reviews above as one stage: Codex, Claude, CodeRabbit, then a script compares the branch diff with the one the pass began with; while a pass changed it, the three review the changed code again, five passes at most, and each pass's records are kept (`.fidfab/reviews-<n>/`). It imports the three components, so `scripts/sync-components.sh` puts it beside the workflow graph: `import="review-loop.fabro"` |
 | `security-review.fabro` | opus security review of the changes, then verify and address |
 | `personal-data-audit.fabro` | Codex decides whether the changes touch potentially personal data; if so runs the [Cloudflare security-audit skill](https://github.com/cloudflare/security-audit-skill) and opus addresses the findings |
 | `commit-and-pr.fabro` | Descriptive commit, `gh pr create --fill`, then title and body rewritten from the diff |
@@ -114,7 +116,8 @@ The Claude Code and Codex stages use your subscriptions; Fabro-native steps defa
    review (fable) that simplifies the change, then Codex (terra), Claude (fable) and
    CodeRabbit reviews, a security review and the personal-data audit. opus verifies and
    addresses the findings of each review and writes a Markdown record of the approach taken
-   per finding.
+   per finding. The Codex, Claude and CodeRabbit reviews are a loop: while the findings of
+   a pass changed the code they review it again, five passes at most.
 4. **Ship** -- opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites
    the title and body from the actual diff and task context.
 5. **Steward** -- a loop (opus) addresses review threads, rebases on conflicts, fixes failing
@@ -202,7 +205,7 @@ components/              canonical Fabro subgraphs and prompts (edit here)
   prompts/               Markdown prompts; partials/ included with {% include %}
 .fabro/
   project.toml           Fabro project metadata
-  workflows/<name>/      workflow.toml + workflow.fabro + vendored components/ (generated)
+  workflows/<name>/      workflow.toml + workflow.fabro + vendored components/ and review-loop.fabro (generated)
 docker/
   Dockerfile             ubuntu:26.04 sandbox image
   build.sh               local build with optional baked-in target repository
@@ -236,8 +239,8 @@ docs/
 | `scripts/litellm-proxy.sh <command>` | `init`, `start`, `stop`, `status` or `test` the local LiteLLM proxy for Vertex AI |
 | `docker/build.sh [REPO BRANCH]` | Build the sandbox image, optionally with a baked-in clone and warm caches |
 | `tests/test-image.sh` | Run the image tests in `docker run`, passing credentials through |
-| `tests/validate-workflows.sh` | `fabro validate` on every workflow |
-| `scripts/sync-components.sh` | Vendor `components/` into the workflow directories (`--check` compares the copies) |
+| `tests/validate-workflows.sh` | `fabro validate` on every workflow, and the offline order, review loop and history checks |
+| `scripts/sync-components.sh` | Vendor `components/` into the workflow directories, the review loop beside each graph (`--check` compares the copies) |
 | `scripts/render-graphs.sh` | Re-render `docs/graphs/*.svg` |
 
 See [`docs/testing.md`](docs/testing.md) for every test and what it checks, and

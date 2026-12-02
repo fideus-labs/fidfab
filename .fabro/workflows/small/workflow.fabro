@@ -23,9 +23,10 @@ digraph FidfabSmall {
   has_changes [label="Branch has changes?", script="fidfab-diff --has-changes", output_schema="routing"]
   coverage   [import="components/coverage.fabro"]
   simplify   [import="components/simplify.fabro"]
-  codex      [import="components/codex-review.fabro"]
-  claude     [import="components/claude-review.fabro"]
-  coderabbit [import="components/coderabbit-review.fabro"]
+  // The Codex, Claude and CodeRabbit reviews, in that order, again while the findings of a
+  // pass changed the code (five passes at most). The graph lies beside this one: it imports
+  // components.
+  review_loop [import="review-loop.fabro"]
   security   [import="components/security-review.fabro"]
   personal   [import="components/personal-data-audit.fabro"]
   ship       [import="components/commit-and-pr.fabro"]
@@ -36,7 +37,7 @@ digraph FidfabSmall {
   start -> bootstrap -> preflight -> implement -> has_changes
   has_changes -> coverage [label="has-changes"]
   has_changes -> done     [label="no-changes"]
-  coverage -> simplify -> codex -> claude -> coderabbit -> security -> personal -> ship -> steward
+  coverage -> simplify -> review_loop -> security -> personal -> ship -> steward
   steward -> history -> done
   done -> exit
 }
