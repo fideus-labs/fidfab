@@ -73,43 +73,54 @@ n="$(awk '/^\[llm\.providers\.litellm\.models\./ { m = $0 }
           m != "" && /^protocol_options = \{ reasoning_effort_levels = true \}/ { p[m] = 1 }
           END { for (k in c) if (k in p) n++; print n + 0 }' "$tmp/home/.fabro/settings.toml")"
 if [[ "$n" == 2 ]]; then echo "ok   litellm step declares reasoning effort on both Gemini models"; else echo "FAIL litellm step: $n models declare reasoning effort"; fail=1; fi
+# A settings.toml from before Neon has a Carbon row, quoted or as Fabro rewrites it: the step renames it.
+mkdir -p "$tmp/carbonhome/.fabro"
+sed -e 's/models\."vertex-gemini-4-neon"/models.vertex-gemini-4-carbon/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/carbonhome/.fabro/settings.toml"
+printf '\n[llm.providers.litellm.models."vertex-gemini-4-carbon-eu"]\napi_model = "gemini-4-carbon-eu"\n' \
+  | tee -a "$tmp/home/.fabro/settings.toml" >> "$tmp/carbonhome/.fabro/settings.toml"  # the user's own row stays
+out="$(HOME="$tmp/carbonhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml") <(grep -v '^$' "$tmp/carbonhome/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* && "$out" != *'lacks'* ]]; then
+  echo "ok   litellm step renames a Carbon row to Neon"
+else echo "FAIL litellm step left a Carbon row: $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbonhome/.fabro/settings.toml"; fail=1; fi
 # A block written before the reasoning_effort keys existed is left alone, but the step says so.
 mkdir -p "$tmp/oldhome/.fabro"
 grep -vF 'protocol_options = ' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
 n="$(grep -cF 'protocol_options = ' "$tmp/oldhome/.fabro/settings.toml" || true)"
 if [[ "$out" == *'models."vertex-gemini-3.8-flash"] lacks protocol_options.reasoning_effort_levels = true'* &&
-      "$out" == *'models."vertex-gemini-4-carbon"] lacks protocol_options.reasoning_effort_levels = true'* &&
+      "$out" == *'models."vertex-gemini-4-neon"] lacks protocol_options.reasoning_effort_levels = true'* &&
       "$out" != *"lacks capabilities.reasoning_effort"* && "$n" == 0 ]]; then
   echo "ok   litellm step warns about an existing block without reasoning effort"
 else echo "FAIL litellm step: no warning for an old block (or block rewritten: $n): $out"; fail=1; fi
 # Only one model updated by hand: the other is still reported, for both keys.
-awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-carbon"\]/ { carbon = 1 }
-     carbon && /^capabilities = / { print "capabilities = { text = true, tools = true }"; next }
-     carbon && /^protocol_options = / { next }
+awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+     neon && /^capabilities = / { print "capabilities = { text = true, tools = true }"; next }
+     neon && /^protocol_options = / { next }
      { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
-if [[ "$out" == *'models."vertex-gemini-4-carbon"] lacks capabilities.reasoning_effort'* &&
-      "$out" == *'models."vertex-gemini-4-carbon"] lacks protocol_options.reasoning_effort_levels = true'* &&
+if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
+      "$out" == *'models."vertex-gemini-4-neon"] lacks protocol_options.reasoning_effort_levels = true'* &&
       "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
   echo "ok   litellm step checks each Gemini model section"
 else echo "FAIL litellm step: partly updated block not reported per model: $out"; fail=1; fi
 # Sub-table and dotted forms count; an effort table without medium does not.
-awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-carbon"\]/ { carbon = 1 }
-     carbon && /^capabilities = / { next }
-     carbon && /^protocol_options = / { next }
+awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+     neon && /^capabilities = / { next }
+     neon && /^protocol_options = / { next }
      { print }
-     END { print "[llm.providers.litellm.models.\"vertex-gemini-4-carbon\".capabilities]"
+     END { print "[llm.providers.litellm.models.\"vertex-gemini-4-neon\".capabilities]"
            print "text = true"
            print "reasoning_effort = { low = true, high = true }   # no medium"
-           print "[llm.providers.litellm.models.\"vertex-gemini-4-carbon\".protocol_options]"
+           print "[llm.providers.litellm.models.\"vertex-gemini-4-neon\".protocol_options]"
            print "reasoning_effort_levels = true"
            print "[llm.providers.litellm.models.\"vertex-gemini-3.8-flash\".capabilities.reasoning_effort]"
            print "medium = true" }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 sed -i '/^\[llm\.providers\.litellm\.models\."vertex-gemini-3\.8-flash"\]/,/^$/{/^capabilities = /d}' "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
-if [[ "$out" == *'models."vertex-gemini-4-carbon"] lacks capabilities.reasoning_effort'* &&
-      "$out" != *'models."vertex-gemini-4-carbon"] lacks protocol_options'* &&
+if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
+      "$out" != *'models."vertex-gemini-4-neon"] lacks protocol_options'* &&
       "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
   echo "ok   litellm step reads sub-table forms and requires medium"
 else echo "FAIL litellm step: sub-table forms or missing medium misread: $out"; fail=1; fi

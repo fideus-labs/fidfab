@@ -18,7 +18,7 @@
   loop, and CodeRabbit's rate limit over several passes.
 - Fabro ends a run at a node's third failure with the same message, counted over the whole run,
   however many retries worked between (probe runs on 2026-12-02, Fabro 0.423). The nodes that
-  call CodeRabbit route instead of failing, so its gate can be retried in every pass. DeepSeek's
+  call CodeRabbit route instead of failing, so its gate can be retried in every pass. Gemini's
   review, the independent review once Codex is down, is an agent stage and cannot: its third
   failure in a run ends the run, also when a retry at the gate came too early. Whether a fork of
   that run starts with a fresh count is not known: `fabro fork` needs a GitHub-backed run, which

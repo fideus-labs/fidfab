@@ -3,8 +3,8 @@
 #
 # Policy: Claude implementation and planning stages run at xhigh, as do the verify and
 # address stages of the Claude, Codex and ponytail reviews; Claude and Codex review stages
-# run at high, and so does DeepSeek's review when it stands in for Codex; every other
-# Claude, Codex and DeepSeek stage runs at medium, and so does Gemini. Every agent node must
+# run at high, and so does Gemini's review when it stands in for Codex; every other
+# Claude, Codex and Gemini stage runs at medium. Every agent node must
 # set its effort explicitly so that no stage inherits an agent default, and carry one role
 # word in its class from which the expected level is derived.
 set -euo pipefail
@@ -29,13 +29,13 @@ roles="implement review security verify plan git decision"
 expected_effort() {
   case "$1:$2" in
     claude:implement | claude:plan) echo xhigh ;;
-    claude:review | claude:security | codex:review | codex:security | deepseek:review) echo high ;;
+    claude:review | claude:security | codex:review | codex:security | gemini:review) echo high ;;
     *) echo medium ;;
   esac
 }
 
 # Prints one line per agent node in the given DOT files:
-# <file> <node> <claude|codex|deepseek|gemini|unknown-acp> <effort or -> <class words...>.
+# <file> <node> <claude|codex|gemini|unknown-acp> <effort or -> <class words...>.
 scan_nodes() {
   awk '
     # A node is an agent when it has a prompt: an ACP node is Claude or Codex by its
@@ -57,14 +57,14 @@ scan_nodes() {
     function flush() {
       if (node != "" && prompt) {
         if (acp) agent = (cmd ~ /^fidfab-claude-acp( |$)/ ? "claude" : cmd ~ /^fidfab-codex-acp( |$)/ ? "codex" : "unknown-acp")
-        else agent = (prov == "deepseek" ? "deepseek" : "gemini")
+        else agent = "gemini"
         effort = "-"
         if (agent == "claude" || agent == "codex") {
           if (match(cmd, /(^| )--effort [^[:space:]"]+/)) { e = substr(cmd, RSTART, RLENGTH); sub(/^ ?--effort /, "", e); effort = e }
         } else if (rfx != "") effort = rfx
         print FILENAME, node, agent, effort (cls == "" ? "" : " " cls)
       }
-      node = ""; prompt = 0; acp = 0; cmd = ""; rfx = ""; cls = ""; prov = ""
+      node = ""; prompt = 0; acp = 0; cmd = ""; rfx = ""; cls = ""
     }
     FNR == 1 { flush() }
     # Attributes are read from code only, in the spelling DOT allows: drop a // comment
@@ -81,7 +81,6 @@ scan_nodes() {
     /backend="acp"/ { acp = 1 }
     match($0, /acp\.command="[^"]*"/)      { cmd = substr($0, RSTART + 13, RLENGTH - 14) }
     match($0, /reasoning_effort="[^"]*"/)  { rfx = substr($0, RSTART + 18, RLENGTH - 19) }
-    match($0, /(^|[[:space:],\[])provider="[^"]*"/) { pv = substr($0, RSTART, RLENGTH); sub(/^.*provider="/, "", pv); sub(/"$/, "", pv); prov = pv }
     match($0, /(^|[[:space:],\[])class="[^"]*"/) { c = substr($0, RSTART, RLENGTH); sub(/^.*class="/, "", c); sub(/"$/, "", c); cls = c }
     END { flush() }
   ' "$@"
@@ -103,8 +102,8 @@ digraph T {
   lowrev [backend="acp", acp.command="fidfab-claude-acp --effort medium", class="claude review", prompt="@p.md"]
   norole [backend="acp", acp.command="fidfab-codex-acp --effort medium", prompt="@p.md"]
   gem [class="gemini review", prompt="@p.md"] // reasoning_effort="medium"
-  gemok [class="gemini review", provider="litellm", reasoning_effort="medium", prompt="@p.md"]
-  deep [class="deepseek review", model="deepseek-v4-pro", provider="deepseek", reasoning_effort="high", prompt="@p.md"]
+  gemok [class="gemini review", model="vertex-gemini-4-neon", provider="litellm", reasoning_effort="high", prompt="@p.md"]
+  gemlow [class="gemini verify", provider="litellm", reasoning_effort="high", prompt="@p.md"]
   spaced [backend = "acp", acp.command = "fidfab-claude-acp --effort medium", class = "claude review", prompt = "@p.md"]
   // ghost [backend="acp", acp.command="fidfab-claude-acp --effort medium", prompt="@p.md"]
   tool [script="true"]
@@ -120,8 +119,8 @@ ok codex high codex review
 lowrev claude medium claude review
 norole codex medium
 gem gemini - gemini review
-gemok gemini medium gemini review
-deep deepseek high deepseek review
+gemok gemini high gemini review
+gemlow gemini high gemini verify
 spaced claude medium claude review"
 [[ "$got" == "$want" ]] || { echo "FAIL: scanner self-test; got:" >&2; echo "$got" >&2; exit 1; }
 
@@ -146,7 +145,6 @@ check_nodes() {
     else
       want="$(expected_effort "$agent" "$role")"
     fi
-    [[ "$agent" == gemini && "$want" != medium ]] && echo "FAIL: $key: Gemini nodes run at medium"
     [[ "$effort" == "$want" ]] || echo "FAIL: $key ($agent ${role:-no role}): effort is '$effort', expected '$want'"
   done < <(scan_nodes "$@")
 }
@@ -158,12 +156,11 @@ for want in "FAIL: lowrev (claude review): effort is 'medium', expected 'high'" 
   "FAIL: norole: class '' must carry exactly one role word ($roles)" \
   "FAIL: suffix (claude implement): effort is 'medium-high', expected 'xhigh'" \
   "FAIL: other: ACP node with an unrecognised acp.command" \
-  "FAIL: gem (gemini review): effort is '-', expected 'medium'" \
+  "FAIL: gem (gemini review): effort is '-', expected 'high'" \
+  "FAIL: gemlow (gemini verify): effort is 'high', expected 'medium'" \
   "FAIL: spaced (claude review): effort is 'medium', expected 'high'"; do
   grep -qxF -- "$want" <<<"$got" || { echo "FAIL: policy self-test lacks: $want; got:" >&2; echo "$got" >&2; exit 1; }
 done
-# No workflow has a native node with an explicit effort, so the fixture is the only cover
-# for one that sets reasoning_effort="medium" on the node.
 for good in ok gemok; do
   grep -q "^FAIL: ${good}[ :]" <<<"$got" && { echo "FAIL: policy self-test rejected correct node $good" >&2; exit 1; }
 done

@@ -19,7 +19,7 @@
      Claude review, CodeRabbit or built-in review), security review, and the personal-data
      decision with the audit result when it ran). A review record that says the review
      was skipped, or that another reviewer stood in (Claude's built-in review for CodeRabbit,
-     DeepSeek for Codex, for the code or a roadmap's critique), goes first in *Verification*,
+     Gemini for Codex, for the code or a roadmap's critique), goes first in *Verification*,
      in bold; so does a review loop that stopped at its limit, its last changes unreviewed.
 4. Update the PR with `gh pr edit <number> --title ... --body-file <file>`.
 5. Post the review records as one PR comment so reviewers can see how each finding was

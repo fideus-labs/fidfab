@@ -280,13 +280,22 @@ step_litellm() {
     note "No LiteLLM proxy answers on 127.0.0.1:$port. Start it first:"
     note "  scripts/litellm-proxy.sh init PROJECT_ID && scripts/litellm-proxy.sh start"
   fi
+  # Gemini 4 Neon took Gemini 4 Carbon's place: rename the row of a settings.toml written before,
+  # which the block below would leave alone, whether its table name is quoted or not.
+  if grep -q 'models\."\{0,1\}vertex-gemini-4-carbon"\{0,1\}[].]' "$SETTINGS" 2>/dev/null &&
+     ! grep -q 'models\."\{0,1\}vertex-gemini-4-neon"\{0,1\}[].]' "$SETTINGS"; then
+    # Only the whole name: a row of the user's own such as vertex-gemini-4-carbon-eu stays.
+    sed -i.bak -e 's/models\."\{0,1\}vertex-gemini-4-carbon"\{0,1\}\([].]\)/models."vertex-gemini-4-neon"\1/' \
+      -e 's/"gemini-4-carbon"/"gemini-4-neon"/; s/Gemini 4 Carbon/Gemini 4 Neon/g' "$SETTINGS"
+    note "renamed vertex-gemini-4-carbon to vertex-gemini-4-neon in $SETTINGS (the file before: $SETTINGS.bak)"
+  fi
   ensure_toml_block "[llm.providers.litellm]" <<EOF
 # fidfab: Fabro's built-in LiteLLM provider, pointed at the local proxy
 # (scripts/litellm-proxy.sh). api_model must match model_name in
 # docker/litellm/config.yaml. The workflows select vertex-gemini-3.8-flash in
-# their workflow.toml [run.model]; no workflow uses vertex-gemini-4-carbon, which
-# a native node can pin. ACP stages (Claude Code, Codex) ignore both.
-# The reasoning_effort capability lets the workflows request their effort level (medium);
+# their workflow.toml [run.model]; the preflight and the review that stands in for
+# Codex pin vertex-gemini-4-neon. ACP stages (Claude Code, Codex) ignore both.
+# The reasoning_effort capability lets the workflows request their effort level (medium, high);
 # Fabro only sends reasoning_effort to a model whose catalog row declares it.
 [llm.providers.litellm]
 base_url = "http://localhost:$port/v1"
@@ -301,9 +310,9 @@ capabilities = { text = true, tools = true, reasoning = true, reasoning_effort =
 protocol_options = { reasoning_effort_levels = true }
 small_default = true
 
-[llm.providers.litellm.models."vertex-gemini-4-carbon"]
-display_name = "Gemini 4 Carbon (Vertex AI)"
-api_model = "gemini-4-carbon"
+[llm.providers.litellm.models."vertex-gemini-4-neon"]
+display_name = "Gemini 4 Neon (Vertex AI)"
+api_model = "gemini-4-neon"
 limits = { context_tokens = 1048576, max_output_tokens = 65536 }
 capabilities = { text = true, tools = true, reasoning = true, reasoning_effort = { low = true, medium = true, high = true } }
 protocol_options = { reasoning_effort_levels = true }
@@ -314,13 +323,13 @@ EOF
   local want model
   for want in "base_url = \"http://localhost:$port/v1\"" \
     '[llm.providers.litellm.models."vertex-gemini-3.8-flash"]' \
-    '[llm.providers.litellm.models."vertex-gemini-4-carbon"]'; do
+    '[llm.providers.litellm.models."vertex-gemini-4-neon"]'; do
     grep -qF -- "$want" "$SETTINGS" \
       || note "WARNING: $SETTINGS lacks $want; edit [llm.providers.litellm] to match docs/vertex-ai-litellm.md section 7"
   done
   # Fabro sends reasoning_effort only to a model whose own row declares both keys, so check
   # each Gemini section rather than the whole file.
-  for model in vertex-gemini-3.8-flash vertex-gemini-4-carbon; do
+  for model in vertex-gemini-3.8-flash vertex-gemini-4-neon; do
     for want in 'capabilities.reasoning_effort' 'protocol_options.reasoning_effort_levels = true'; do
       litellm_model_has "$model" "$want" \
         || note "WARNING: $SETTINGS [llm.providers.litellm.models.\"$model\"] lacks $want; edit it to match docs/vertex-ai-litellm.md section 7"
@@ -338,7 +347,7 @@ EOF
     set_secret LITELLM_API_KEY "LiteLLM proxy master key (scripts/litellm-proxy.sh)"
   fi
   fabro server restart --no-upgrade-check >/dev/null 2>&1 || true
-  for model in vertex-gemini-3.8-flash vertex-gemini-4-carbon; do
+  for model in vertex-gemini-3.8-flash vertex-gemini-4-neon; do
     fabro model test --model "$model" --tools --no-upgrade-check \
       || note "$model test failed; check scripts/litellm-proxy.sh status and the proxy logs"
   done

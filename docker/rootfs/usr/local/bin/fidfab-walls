@@ -3,20 +3,20 @@
 #
 # Usage:
 #   fidfab-walls coderabbit    # start afresh: record whether CodeRabbit is logged in (exits 0)
-#   fidfab-walls down WALL     # record that WALL (claude, codex or deepseek) did not answer
+#   fidfab-walls down WALL     # record that WALL (claude, codex or gemini) did not answer
 #   fidfab-walls answered WALL # WALL's probe ended well: up only if it left its marker, else down
 #   fidfab-walls verdict       # write .fidfab/reviews/preflight.md; exit 1 when a wall is down
 #   fidfab-walls continued     # record that a person chose to run with those walls down
 #
-# The Claude, Codex and DeepSeek nodes of preflight.fabro write "ok" into .fidfab/walls/<wall>
+# The Claude, Codex and Gemini nodes of preflight.fabro write "ok" into .fidfab/walls/<wall>
 # when they answer. A wall is down when CodeRabbit is not logged in (Claude's built-in review
-# would stand in for it), or when neither Codex nor DeepSeek answers (no independent review).
-# Codex alone down is only recorded: DeepSeek then reviews in its place. Claude is no wall but
+# would stand in for it), or when neither Codex nor Gemini answers (no independent review).
+# Codex alone down is only recorded: Gemini then reviews in its place. Claude is no wall but
 # what every other stage runs on: when it does not answer, the verdict fails too.
 #
 # `coderabbit`, `down` and `answered` print a Fabro routing object (output_schema="routing") that sets
 # context.walls_<wall>: "up" for all three on a fresh check, "down" for the one that did not answer.
-# codex-review.fabro reads context.walls_codex to go straight to DeepSeek once Codex is down,
+# codex-review.fabro reads context.walls_codex to go straight to Gemini once Codex is down,
 # since Fabro ends a run whose node fails three times with the same error.
 set -euo pipefail
 
@@ -28,17 +28,17 @@ state() { if [[ "$(cat "$walls/$1" 2>/dev/null)" == ok ]]; then echo ok; else ec
 
 case "${1:-}" in
   coderabbit)
-    rm -f "$walls/claude" "$walls/codex" "$walls/deepseek"  # a re-check never reads an earlier answer
+    rm -f "$walls/claude" "$walls/codex" "$walls/gemini"  # a re-check never reads an earlier answer
     if fidfab-coderabbit available >/dev/null 2>&1; then echo ok; else echo down; fi > "$walls/coderabbit"
-    echo '{"context_updates":{"walls_claude":"up","walls_codex":"up","walls_deepseek":"up"}}'
+    echo '{"context_updates":{"walls_claude":"up","walls_codex":"up","walls_gemini":"up"}}'
     ;;
   down)
-    [[ "${2:-}" == claude || "${2:-}" == codex || "${2:-}" == deepseek ]] || { echo "fidfab-walls: down claude|codex|deepseek" >&2; exit 64; }
+    [[ "${2:-}" == claude || "${2:-}" == codex || "${2:-}" == gemini ]] || { echo "fidfab-walls: down claude|codex|gemini" >&2; exit 64; }
     echo down > "$walls/$2"
     printf '{"context_updates":{"walls_%s":"down"}}\n' "$2"
     ;;
   answered)
-    [[ "${2:-}" =~ ^(claude|codex|deepseek)$ ]] || { echo "fidfab-walls: answered claude|codex|deepseek" >&2; exit 64; }
+    [[ "${2:-}" =~ ^(claude|codex|gemini)$ ]] || { echo "fidfab-walls: answered claude|codex|gemini" >&2; exit 64; }
     # A probe that ends well without writing its marker did not answer: down, for the verdict and the
     # routing alike.
     [[ "$(state "$2")" == ok ]] || echo down > "$walls/$2"
@@ -46,11 +46,11 @@ case "${1:-}" in
     printf '{"context_updates":{"walls_%s":"%s"}}\n' "$2" "$up"
     ;;
   verdict)
-    claude=$(state claude) coderabbit=$(state coderabbit) codex=$(state codex) deepseek=$(state deepseek) independent=none
-    [[ $deepseek == ok ]] && independent=DeepSeek
+    claude=$(state claude) coderabbit=$(state coderabbit) codex=$(state codex) gemini=$(state gemini) independent=none
+    [[ $gemini == ok ]] && independent=Gemini
     [[ $codex == ok ]] && independent=Codex
-    printf '# Walls before the run\n\n- Claude: %s\n- CodeRabbit: %s\n- Codex: %s\n- DeepSeek: %s\n- Independent review by: %s\n' \
-      "$claude" "$coderabbit" "$codex" "$deepseek" "$independent" > "$record"
+    printf '# Walls before the run\n\n- Claude: %s\n- CodeRabbit: %s\n- Codex: %s\n- Gemini: %s\n- Independent review by: %s\n' \
+      "$claude" "$coderabbit" "$codex" "$gemini" "$independent" > "$record"
     cat "$record"
     [[ $claude == ok && $coderabbit == ok && $independent != none ]]
     ;;

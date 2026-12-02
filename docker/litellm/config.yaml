@@ -17,9 +17,9 @@ model_list:
       vertex_project: os.environ/VERTEX_PROJECT
       vertex_location: global
       vertex_credentials: os.environ/VERTEX_CREDENTIALS_FILE
-  - model_name: gemini-4-carbon
+  - model_name: gemini-4-neon
     litellm_params:
-      model: vertex_ai/gemini-4-carbon
+      model: vertex_ai/gemini-4-neon
       vertex_project: os.environ/VERTEX_PROJECT
       vertex_location: global
       vertex_credentials: os.environ/VERTEX_CREDENTIALS_FILE
