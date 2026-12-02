@@ -6,8 +6,23 @@
 - Fabro's standalone runner ignores `[run.integrations]`; the server-managed run path injects the
   GitHub token. Running under `fabro run` against a local server is the supported mode.
 - Fabro resolves component prompt paths relative to the importing workflow, so components are
-  vendored per workflow (`scripts/sync-components.sh`). Nested imports (a component importing
-  a component) are avoided for the same reason.
+  vendored per workflow (`scripts/sync-components.sh`). A component under `components/` cannot
+  import another: Fabro would add the directory to the prompt paths twice. The one graph that
+  imports components, `review-loop.fabro`, is vendored into the workflow directory itself.
+- The review loop has not run in a live run yet. Probe runs (Fabro 0.423, script nodes, the
+  `local` environment) showed that the nested imports resolve and route, that the loop ends
+  after a clean pass and after the fifth, and that an image without `fidfab-review-loop` runs
+  one pass; `fabro validate` and a dry run walk the real graphs. The `begin` node, which
+  records the branch diff a pass starts from, came after those probes; `tests/test-review-loop.sh`
+  runs its script and the helper's comparison. Not seen: the agent stages and gates inside the
+  loop, and CodeRabbit's rate limit over several passes.
+- Fabro ends a run at a node's third failure with the same message, counted over the whole run,
+  however many retries worked between (probe runs on 2026-12-02, Fabro 0.423). The nodes that
+  call CodeRabbit route instead of failing, so its gate can be retried in every pass. DeepSeek's
+  review, the independent review once Codex is down, is an agent stage and cannot: its third
+  failure in a run ends the run, also when a retry at the gate came too early. Whether a fork of
+  that run starts with a fresh count is not known: `fabro fork` needs a GitHub-backed run, which
+  the probes did not use.
 - `fabro graph` needs a ready LLM provider on the server before it renders.
 - The history rewrite cannot keep Fabro from committing and pushing the empty `fabro(...)`
   checkpoints of the nodes that run after it; only the workflows' `run_complete` hook

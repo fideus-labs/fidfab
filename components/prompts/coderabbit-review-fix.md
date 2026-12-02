@@ -19,6 +19,8 @@ addressed (`.fidfab/reviews/ponytail-review-response.md`,
 `.fidfab/reviews/codex-review-response.md`, `.fidfab/reviews/claude-review-response.md`);
 note when a finding duplicates one already handled.
 
+{% include "partials/earlier-passes.md" %}
+
 If a confirming re-run fails (a usage limit or a login error), say at the top of
 `.fidfab/reviews/coderabbit-response.md` that the fixes were not confirmed by CodeRabbit,
 and finish; do not invent findings.

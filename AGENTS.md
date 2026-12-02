@@ -9,7 +9,9 @@ a Docker sandbox image and tests. Keep the following in mind.
   prompts; `partials/` are included with `{% include "partials/<name>.md" %}`.
 - `.fabro/workflows/<name>/` — runnable workflows (`workflow.toml` + `workflow.fabro`) and a
   generated copy of `components/`. Never edit the copies: change `components/` and run
-  `scripts/sync-components.sh`.
+  `scripts/sync-components.sh`. `components/review-loop.fabro` imports components, so its copy
+  lies beside each `workflow.fabro` (`import="review-loop.fabro"`), not in the copied
+  `components/`.
 - `docker/` — Dockerfile, agent configs, and `rootfs/usr/local/bin/fidfab-*` helpers that run
   inside the sandbox.
 - `tests/` — shell tests that run inside the image (`tests/test-image.sh` drives them) and
@@ -37,8 +39,15 @@ a Docker sandbox image and tests. Keep the following in mind.
   that addresses a review (`validate-workflows.sh` runs it too). `small`, `medium` and `verify`
   run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
   CodeRabbit review, the security review, the personal-data audit, commit and PR, the steward and
-  the history rewrite, in that order;
-  the prompt that addresses a review names the response record of every review before it.
+  the history rewrite, in that order; the Codex, Claude and CodeRabbit reviews are one stage of
+  the workflow graph, the review loop (`review-loop.fabro`);
+  the prompt that addresses a review names the response record of every review before it, and
+  those of the loop include `partials/earlier-passes.md`.
+- `tests/test-review-loop.sh` must pass after any change to `review-loop.fabro`,
+  `fidfab-review-loop`, `codex-review.fabro`, `coderabbit-review.fabro` or
+  `scripts/sync-components.sh` (`validate-workflows.sh` runs it too). The loop reviews again
+  only after a pass that changed the branch diff, and five times at most; each label
+  `fidfab-review-loop` prints has its own edge, the exit with `weight=1`.
 - `tests/test-bootstrap.sh` must pass after any change to `fidfab-bootstrap`.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
 - `tests/test-build.sh` must pass after any change to `docker/build.sh`.
@@ -66,6 +75,14 @@ a Docker sandbox image and tests. Keep the following in mind.
   `diamond` conditional, `script=` command node, `backend="acp"` + `acp.command=` for
   Claude Code / Codex. Use `output_schema="routing"` on nodes that pick the next edge.
 - Every node with labelled (conditional) edges needs one unlabelled fallback edge.
+  That edge is not preferred, though: a `preferred_next_label` that matches no edge falls back
+  to every edge without a `condition`, labelled or not, heaviest first, then by target name.
+  Give each label a script prints its own edge, and the edge that must be the fallback a
+  `weight` (probe runs on 2026-12-02, Fabro 0.423: a loop whose exit label had no edge went
+  back in until `max_node_visits`).
+- A script node with `output_schema="routing"` fails (`bad_output`) unless it prints a JSON
+  object with a routing field (`preferred_next_label`, `context_updates`, …); text before the
+  object is fine.
 - A failed node hands on to its unconditional edge unless `on_failure` says otherwise. The
   graph-level `on_failure="exit"` reaches imported nodes too (imports are merged at parse time;
   checked with a probe run on 2026-11-23), and an explicit `condition="outcome=failed"` edge
@@ -80,8 +97,22 @@ a Docker sandbox image and tests. Keep the following in mind.
 - A node that fails three times in a run with the same error ends the run, even when an
   `outcome=failed` edge leads on (Fabro's circuit breaker, "deterministic failure cycle detected
   ... repeated 3 times (limit 3)"; seen on 2026-11-25 when a usage-limited Codex review failed on
-  three versions in a row). A fallback inside a loop must stop calling the tool that failed:
-  `codex-review.fabro` routes on `context.walls_codex`, which `fidfab-walls down codex` sets.
+  three versions in a row). The count is over the whole run: a success of the node in between
+  does not reset it, so a retry that worked twice still leaves the third failure fatal. The
+  signature is the node, the failure class and the message with digits replaced by `<n>`
+  (probe runs on 2026-12-02, Fabro 0.423). A failure the graph expects is routed, not failed: a
+  succeeded routing node adds nothing to the count, which is why `coderabbit-review.fabro`'s
+  `check`, `recheck` and `run` exit 0 and print a label. An agent node cannot route its own
+  failure, so a fallback inside a loop must stop calling the tool that failed:
+  `codex-review.fabro` routes on `context.walls_codex`, which `fidfab-walls down codex` sets,
+  and on `context.walls_independent`, which its `skipped` node sets when a person continues
+  without the independent review; `coderabbit-review.fabro` on `context.walls_coderabbit`,
+  which its own `down` node sets when a person continues without CodeRabbit.
+- Fabro routes a routing node by the last JSON object in its output that carries a routing field
+  (`preferred_next_label`, `outcome`, `failure_reason`, `suggested_next_ids`,
+  `context_updates`); other JSON lines before it, such as CodeRabbit's agent output, are
+  skipped, and in the `local` environment stderr is read with stdout. Labels match without
+  regard to case or a `[X] ` prefix (probe runs on 2026-12-02, Fabro 0.423).
 - A fork or a rewind clones the run branch at the checkpoint into a fresh workspace: nothing
   outside git survives, `.fidfab/` and `.git/info/exclude` included. `fidfab-state` carries
   `.fidfab/` in git notes. Hooks (Fabro 0.403, probe runs on 2026-11-24):
@@ -98,8 +129,14 @@ a Docker sandbox image and tests. Keep the following in mind.
 - An imported component's `exit` must have exactly one predecessor; funnel through a
   `done` diamond.
 - `@prompt` paths inside components are resolved relative to the importing workflow
-  directory and must not use `..`. Only single-level imports work (nested imports
-  mis-prefix prompt paths).
+  directory and must not use `..`. A nested import gets the directory of the component that
+  imports it added to its prompt paths again (`components/components/prompts/…`), so a graph
+  that imports components must lie in the workflow directory itself, where that prefix is
+  empty: `review-loop.fabro` does, and its stages are `review_loop.codex.review` and so on
+  (`fabro validate`, and probe runs with script nodes on 2026-12-02, Fabro 0.423).
+- `max_node_visits` ends the run when a node exceeds it (the same probe runs), and so does
+  `max_visits` by Fabro's documentation; a loop that must end gracefully counts its passes
+  itself (`fidfab-review-loop`, in `.fidfab/`, which a fork gets back).
 - `{{ secrets.* }}` is only valid inside `[run.environment.env]`; `{{ env.* }}` is not supported.
 - Human gate free text appears to downstream nodes as `human.gate.text`.
   A script node can capture it with `stdin_source="human.gate.text"`.

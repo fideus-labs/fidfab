@@ -26,9 +26,13 @@ components.
    Codex is down; only when DeepSeek fails too does the review stop at a human gate. A
    CodeRabbit review that cannot run stops at a human gate. At either gate, retry once it is
    lifted, or continue without the review (Claude's built-in review stands in for CodeRabbit),
-   which the records and the PR description say. Once Codex is down in a run, a retry of the
+   which the records and the PR description say; continuing holds for every later review of
+   the run. A retry at the CodeRabbit gate is free; DeepSeek's third failure in a run ends the
+   run, however many retries worked between. Once Codex is down in a run, a retry of the
    independent review is DeepSeek's, so it waits for DeepSeek to recover even if Codex has; a
-   new run tries Codex again. Any other failed stage
+   new run tries Codex again. The Codex, Claude and CodeRabbit reviews run again while a pass
+   still changed the code, five passes at most ([The review loop](#the-review-loop)).
+   Any other failed stage
    ends the run unless its component routes the failure (the steward tries again after the hour, a
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
    decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and
@@ -68,6 +72,43 @@ against this table, using the role word in each node's `class` (`implement`, `re
 
 Claude Code and Codex take the level from `--effort` on the node's `acp.command`; Gemini takes
 `reasoning_effort` on the node and `[run.model.controls]` in `workflow.toml`.
+
+### The review loop
+
+The Codex, Claude and CodeRabbit reviews are one stage of the workflow graphs, `review_loop`
+(`components/review-loop.fabro`), which can run the three more than once:
+
+- A pass is the three reviews in that order, each with its findings verified and addressed.
+- `fidfab-review-loop` records the checksum of the branch diff (`fidfab-diff --full-index`, with
+  whole object names, so that objects a fetch or a gc adds change nothing) when a pass begins
+  and compares it with the diff the pass leaves. A finding that held and was fixed changes the
+  diff; findings judged `not-an-issue` or `deferred` are recorded like the others
+  but change nothing, and the reviews would see the same code again. Anything else a stage
+  leaves in the branch changes the diff too, and goes into the pull request with it.
+- When the pass changed the diff, the three reviews run again, on the code as the pass left
+  it, since no review has seen that change. When it did not, the pipeline goes on to the
+  security review. A diff that could not be read at the start or the end of a pass counts as
+  changed: the code is reviewed again, not waved through.
+- The fifth pass is the last, whatever it changed. `.fidfab/reviews/review-loop.md` says how many
+  passes ran and, when the loop stopped at this limit, that the changes of the last pass were
+  not reviewed again; the PR description then starts its verification with that.
+- The helper also counts the passes and, before another one, moves the records of the
+  pass to `.fidfab/reviews-<n>/`, so the PR comment shows how every pass's findings were
+  handled. A workflow that enters the loop again, for another version, first gets the last
+  records of the earlier loop moved the same way.
+- Once you continue at the CodeRabbit gate with Claude's built-in review, the later passes use
+  it as well, as they use DeepSeek once Codex is down, and once you continue without the
+  independent review they skip it: a tool you gave up on is not called again in the same run.
+- Fabro ends a run at the third failure of a node, counted over the whole run: a retry that
+  worked in between does not reset it. A CodeRabbit that is down does not fail a node (the
+  nodes that call it route to the wait or the gate instead), so retrying at the CodeRabbit
+  gate costs only the time, in every pass. DeepSeek's review is an agent stage, which fails
+  when DeepSeek cannot answer: retry at the independent-review gate only once the limit is
+  lifted, since its third failure in the run, in any pass, ends the run.
+
+Every pass is a full Codex, Claude and CodeRabbit review with its fixes, so a branch whose
+fixes keep drawing new findings uses up to five times the reviews, and CodeRabbit's rate limit
+with them. An image built before the helper was added runs one pass, as before; rebuild it.
 
 ## Running workflows
 
@@ -120,8 +161,8 @@ already has, or `task`, and neither a `-I plan_slug=...` value nor the branch na
 
 A stopped run goes on with `fabro fork <run> [checkpoint]` or `fabro rewind`. Either starts a
 fresh sandbox, cloned at the checkpoint, with the secrets as they are now. What `.fidfab/` held at
-that checkpoint (`run.env`, the reviews and the records of reviews that could not run) comes with
-it:
+that checkpoint (`run.env`, the reviews and the records of reviews that could not run, the review
+loop's earlier passes and its count) comes with it:
 - After each stage, `fidfab-state save` notes the stage's checkpoint with a tarball of `.fidfab/`
   and pushes it to origin as `refs/notes/fidfab/<run id>`. It runs as a `stage_complete` and
   `stage_failed` hook in each `workflow.toml`. `.fidfab/` stays out of the checkpoints through
@@ -267,7 +308,7 @@ and resume.
 git subtree add --prefix fidfab https://github.com/fideus-labs/fidfab.git main --squash
 mkdir -p .fabro/workflows/small
 cp fidfab/.fabro/workflows/small/workflow.{toml,fabro} .fabro/workflows/small/
-fidfab/scripts/sync-components.sh .fabro/workflows/small     # vendors components/ beside the graph
+fidfab/scripts/sync-components.sh .fabro/workflows/small     # vendors components/ and review-loop.fabro beside the graph
 fabro run small --environment fidfab --goal "…"
 # later: pull, then refresh the copies (cp replaces yours; `git diff` shows edits to restore)
 git subtree pull --prefix fidfab https://github.com/fideus-labs/fidfab.git main --squash
@@ -290,11 +331,16 @@ digraph Mine {
 ```
 
 `bootstrap.fabro` reads the `plan_slug` input, so the workflow's `[run.inputs]` must define it
-(`plan_slug = "task"`).
+(`plan_slug = "task"`). The review loop is the one component that is not under `components/`:
+it imports the three reviews, so `sync-components.sh` puts it beside your graph, and you
+import it as `reviews [import="review-loop.fabro"]`.
 
 **Remote reference**: `fabro run fideus-labs/fidfab@main:medium …` resolves to
 `.fabro/workflows/medium/` in this repository without any local copy.
 
 Fabro resolves `@prompt` paths relative to the importing workflow's directory and rejects
 paths that escape it, which is why components are vendored next to each graph; CI checks that
-the vendored copies match `components/` (`scripts/sync-components.sh --check`).
+the vendored copies match `components/` (`scripts/sync-components.sh --check`). A component
+that imports components would have its directory added to their prompt paths a second time
+(`components/components/prompts/…`), which is why `review-loop.fabro` is vendored into the
+workflow directory itself.

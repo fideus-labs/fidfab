@@ -6,6 +6,11 @@
 # canonical components therefore live once in `components/` and are copied
 # verbatim into every workflow directory that imports them.
 #
+# One of them goes beside the workflow graph instead of into its `components/`:
+# `review-loop.fabro` imports other components, and Fabro adds a component's
+# directory to the prompt paths of what it imports once per level
+# (`components/components/prompts/…`). Import it as `import="review-loop.fabro"`.
+#
 # Usage:
 #   scripts/sync-components.sh                 # sync all .fabro/workflows/*/ in this repo
 #   scripts/sync-components.sh --check         # exit 1 if any vendored copy is out of date (CI)
@@ -18,12 +23,13 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src="$here/components"
+beside=review-loop.fabro   # vendored beside the workflow graph, see above
 check=0
 targets=()
 for arg in "$@"; do
   case "$arg" in
     --check) check=1 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) targets+=("$arg") ;;
   esac
 done
@@ -35,8 +41,12 @@ status=0
 for t in "${targets[@]}"; do
   dest="${t%/}/components"
   if [[ $check -eq 1 ]]; then
-    if ! diff -r -q --exclude=.synced "$src" "$dest" >/dev/null 2>&1; then
+    if ! diff -r -q --exclude=.synced --exclude="$beside" "$src" "$dest" >/dev/null 2>&1 || [[ -e "$dest/$beside" ]]; then
       echo "out of date: $dest (run scripts/sync-components.sh)" >&2
+      status=1
+    fi
+    if ! cmp -s "$src/$beside" "${t%/}/$beside"; then
+      echo "out of date: ${t%/}/$beside (run scripts/sync-components.sh)" >&2
       status=1
     fi
     continue
@@ -44,6 +54,7 @@ for t in "${targets[@]}"; do
   rm -rf "$dest"
   mkdir -p "$dest"
   cp -R "$src"/. "$dest"/
+  mv "$dest/$beside" "${t%/}/$beside"
   printf 'Vendored copy of %s — do not edit here; edit components/ and run scripts/sync-components.sh\n' "fidfab/components" > "$dest/.synced"
   echo "synced -> $dest"
 done

@@ -8,7 +8,8 @@ Fabro.
 ## Ground rules
 
 - Edit components and prompts under `components/` only. The copies under
-  `.fabro/workflows/*/components/` are generated; run
+  `.fabro/workflows/*/components/`, and `review-loop.fabro` beside each workflow
+  graph, are generated; run
   `scripts/sync-components.sh` and commit the result (CI checks with `--check`).
 - Every workflow must pass `tests/validate-workflows.sh` (offline `fabro validate`).
 - Shell scripts pass `shellcheck -S warning`; keep them `set -euo pipefail`.

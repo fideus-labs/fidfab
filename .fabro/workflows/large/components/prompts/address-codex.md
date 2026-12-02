@@ -7,6 +7,8 @@ The ponytail review, in a workflow that runs it, has already been addressed
 (`.fidfab/reviews/ponytail-review-response.md`); note when a finding duplicates one already
 handled.
 
+{% include "partials/earlier-passes.md" %}
+
 {% include "partials/verify-and-address.md" %}
 
 {% include "partials/workspace.md" %}

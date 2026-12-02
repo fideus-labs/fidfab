@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # fidfab-diff — show the branch diff that review stages must restrict themselves to.
 #
-# Usage: fidfab-diff [--stat|--names|--has-changes]
+# Usage: fidfab-diff [--stat|--names|--has-changes|--full-index]
 #
 # The diff is taken from the merge base with the base branch (recorded by
 # fidfab-bootstrap) to the working tree, so uncommitted work from an
-# implementation stage is included.
+# implementation stage is included. --full-index prints whole object names, which do not grow
+# with the number of objects in the repository as git's abbreviations do: fidfab-review-loop
+# compares two such diffs.
 set -euo pipefail
 [[ -f .fidfab/run.env ]] || fidfab-state restore || true   # a fork starts without .fidfab/
 [[ -f .fidfab/run.env ]] && set -a && . .fidfab/run.env && set +a
@@ -30,5 +32,6 @@ case "${1:-}" in
       echo '{"preferred_next_label":"has-changes","context_updates":{"has_changes":true}}'
     fi
     ;;
+  --full-index) git add -A -N . && git diff --full-index "$base" ;;
   *) git add -A -N . && git diff "$base" ;;
 esac
