@@ -77,17 +77,20 @@ scripts/setup.sh litellm                   # Fabro provider block, LITELLM_API_K
 ```
 
 `scripts/litellm-proxy.sh test` exits nonzero if either model fails. Fix a Gemini 3.8 Flash
-failure before you continue. If only Gemini 4 Carbon fails (for example, the project has no
-access to it), you can continue: no shipped workflow uses it.
+failure before you continue. If only Gemini 4 Neon fails (for example, the project has no
+access to it), you can continue: Neon only reviews in place of Codex when Codex is down, and
+the preflight of each run records whether it answers.
 
 The step adds `[llm.providers.litellm]` with the models `vertex-gemini-3.8-flash` and
-`vertex-gemini-4-carbon` to `~/.fabro/settings.toml`, stores the proxy master key as the
+`vertex-gemini-4-neon` to `~/.fabro/settings.toml`, stores the proxy master key as the
 `LITELLM_API_KEY` vault secret, restarts the server, and runs
 `fabro model test --model <id> --tools` for both. The workflows choose Gemini 3.8 Flash in their
-`workflow.toml` `[run.model]`. No workflow uses Gemini 4 Carbon; a native node can select it
-with `provider="litellm", model="vertex-gemini-4-carbon"`
-([Fabro stylesheets and node attributes](https://docs.fabro.sh/workflows/stylesheets)). No
-shipped workflow has a Fabro-native node. The Fabro server can still call Gemini 3.8 Flash, the
+`workflow.toml` `[run.model]`. Gemini 4 Neon is selected on the nodes that use it, with
+`provider="litellm", model="vertex-gemini-4-neon"`
+([Fabro stylesheets and node attributes](https://docs.fabro.sh/workflows/stylesheets)): the
+preflight's check that it answers, and the review and roadmap critique it does in place of
+Codex when Codex is down. They are the only Fabro-native nodes. The Fabro server also calls
+Gemini 3.8 Flash, the
 provider's `small_default` model, for metadata such as generated run titles
 ([Fabro models](https://docs.fabro.sh/core-concepts/models)), so keep the proxy running. The
 Claude Code and Codex stages use your subscriptions.

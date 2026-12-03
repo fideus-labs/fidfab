@@ -238,20 +238,42 @@ step_github_app() {
     || note "Commits are authored by the App's bot until scripts/setup.sh author sets [run.git.author]."
 }
 
-# litellm_model_has <model> <capabilities.reasoning_effort|protocol_options.reasoning_effort_levels = true>
+# litellm_header <model>: an extended regex for the header of [llm.providers.litellm.models."<model>"]
+# or of a sub-table of it, as TOML allows it written: each key bare, "quoted" or 'quoted', with or
+# without whitespace around the dots. It ends at the ] or . after the model, so a row of the user's
+# own named "<model>.1" (one quoted key) is not it. No backslashes, so awk -v takes it as is.
+litellm_header() {
+  local s='[[:space:]]*' q="[\"']?" m="${1//./[.]}"
+  local d="${s}[.]$s"
+  printf '%s' "^${s}[[]$s${q}llm$q$d${q}providers$q$d${q}litellm$q$d${q}models$q$d(\"$m\"|'$m'|$m)${s}[].]"
+}
+
+litellm_row() { # <model>: $SETTINGS has [llm.providers.litellm.models."<model>"] or a sub-table of it
+  grep -qE -- "$(litellm_header "$1")" "$SETTINGS" 2>/dev/null
+}
+
+# toml_key <name>: $SETTINGS uses <name>, bare or quoted, as a key that a dot or = follows, such as
+# models.<name>.api_model = … or "<name>" = { … }; litellm_row finds the [table] header form.
+# shortcut: any table, comments aside, so another provider's key of that name counts too.
+toml_key() {
+  local m="${1//./[.]}"
+  sed 's/#.*//' "$SETTINGS" 2>/dev/null | grep -qE -- "(^|[.{,])[[:space:]]*(\"$m\"|'$m'|$m)[[:space:]]*[.=]"
+}
+
+# litellm_model_has <model> <capabilities.reasoning_effort.LEVEL = true|protocol_options.reasoning_effort_levels = true>
 # True when that key is set for [llm.providers.litellm.models."<model>"] of $SETTINGS, in
-# inline-table, dotted or sub-table form (comments ignored). capabilities.reasoning_effort
-# must include medium = true, the level the workflows request.
+# inline-table, dotted or sub-table form (comments ignored), the table name written as
+# litellm_header reads it: Fabro writes a bare key such as vertex-gemini-4-neon without quotes.
 # shortcut: line-based, so a table value spread over several lines is not recognised.
 litellm_model_has() {
-  awk -v base="[llm.providers.litellm.models.\"$1\"" -v key="$2" '
+  awk -v hdr="$(litellm_header "$1")" -v key="$2" '
+    BEGIN { level = key; if (!sub(/^capabilities\.reasoning_effort\./, "", level)) level = ""; sub(/ = true$/, "", level) }
     { line = $0; sub(/#.*/, "", line) }
     line ~ /^[[:space:]]*\[/ {
-      t = line; gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
-      in_s = 0; prefix = ""
-      if (t == base "]") in_s = 1
-      else if (index(t, base ".") == 1 && substr(t, length(t)) == "]") {
-        in_s = 1; prefix = substr(t, length(base) + 2); prefix = substr(prefix, 1, length(prefix) - 1) "."
+      # A sub-table prefixes its keys with the names after the model, e.g. capabilities.
+      in_s = match(line, hdr); prefix = ""
+      if (in_s && substr(line, RLENGTH, 1) == ".") {
+        prefix = substr(line, RLENGTH + 1); sub(/].*/, "", prefix); gsub(/[[:space:]"\047]/, "", prefix); prefix = prefix "."
       }
       next
     }
@@ -260,10 +282,11 @@ litellm_model_has() {
       # <prefix><key>=<value> with all whitespace removed, e.g. capabilities.reasoning_effort={low=true,...}
       s = prefix line; gsub(/[[:space:]]/, "", s)
     }
-    key == "capabilities.reasoning_effort" &&
-      (s ~ /^capabilities=\{.*reasoning_effort=\{[^}]*medium=true/ ||
-       s ~ /^capabilities\.reasoning_effort=\{[^}]*medium=true/ ||
-       s ~ /^capabilities\.reasoning_effort\.medium=true/) { found = 1 }
+    # The level begins its key: high is not found in xhigh.
+    level != "" &&
+      (s ~ ("^capabilities=\\{.*reasoning_effort=\\{([^}]*,)?" level "=true") ||
+       s ~ ("^capabilities\\.reasoning_effort=\\{([^}]*,)?" level "=true") ||
+       s ~ ("^capabilities\\.reasoning_effort\\." level "=true")) { found = 1 }
     key == "protocol_options.reasoning_effort_levels = true" &&
       (s ~ /^protocol_options=\{.*reasoning_effort_levels=true/ ||
        s ~ /^protocol_options\.reasoning_effort_levels=true/) { found = 1 }
@@ -280,13 +303,53 @@ step_litellm() {
     note "No LiteLLM proxy answers on 127.0.0.1:$port. Start it first:"
     note "  scripts/litellm-proxy.sh init PROJECT_ID && scripts/litellm-proxy.sh start"
   fi
+  # Gemini 4 Neon took Gemini 4 Carbon's place: rename the LiteLLM row of a settings.toml written
+  # before, which the block below would leave alone, whether its table name is quoted or spaced or not.
+  # Only that row and its sub-tables change, and in them only the table names, api_model and
+  # display_name, and the provider's own default_model when it names the row: another
+  # provider's Carbon, or a row of the user's own such as vertex-gemini-4-carbon-eu, stays.
+  # shortcut: line-based like litellm_model_has, so a line of a value spread over several lines
+  # that begins with [ (an array of arrays) ends the row early and keeps the api_model after it;
+  # Fabro and this step write one-line values, and the model test at the end of the step fails.
+  local carbon_only=""
+  litellm_row vertex-gemini-4-carbon && ! litellm_row vertex-gemini-4-neon && carbon_only=1
+  # A Neon defined with dotted keys or an inline table cannot take a [table] header as well.
+  if [[ -n "$carbon_only" ]] && toml_key vertex-gemini-4-neon; then
+    note "WARNING: $SETTINGS has a vertex-gemini-4-carbon row and defines vertex-gemini-4-neon with"
+    note "dotted keys or an inline table, so the Carbon row is not renamed; remove it by hand."
+  elif [[ -n "$carbon_only" ]]; then
+    # A name of the step's own: settings.toml.bak is what people call their own copy.
+    local before="$SETTINGS.before-neon"
+    cp "$SETTINGS" "$before"
+    awk -v carbon="$(litellm_header vertex-gemini-4-carbon)" '
+      { line = $0; sub(/#.*/, "", line) }
+      line ~ /^[[:space:]]*\[/ {
+        # The header up to the model name is replaced, the ] or . after it and the rest are kept.
+        row = match(line, carbon)
+        if (row) $0 = "[llm.providers.litellm.models.\"vertex-gemini-4-neon\"" substr($0, RLENGTH)
+        t = line; gsub(/[[:space:]"\047]/, "", t)
+        provider = t == "[llm.providers.litellm]"
+      }
+      # A default_model set to Carbon by hand would name a row that is gone. Matched in line, which
+      # ends where $0 has its comment, so a comment that quotes the ID stays.
+      provider && /^[[:space:]]*["\047]?default_model["\047]?[[:space:]]*=/ &&
+        match(line, /"vertex-gemini-4-carbon"|\047vertex-gemini-4-carbon\047/) {
+        $0 = substr($0, 1, RSTART) "vertex-gemini-4-neon" substr($0, RSTART + RLENGTH - 1) }
+      # Either TOML string quoting, of the key (bare or quoted) and of the value; the quotes are kept.
+      row && /^[[:space:]]*["\047]?api_model["\047]?[[:space:]]*=/ && match($0, /"gemini-4-carbon"|\047gemini-4-carbon\047/) {
+        $0 = substr($0, 1, RSTART) "gemini-4-neon" substr($0, RSTART + RLENGTH - 1) }
+      row && /^[[:space:]]*["\047]?display_name["\047]?[[:space:]]*=/ { sub(/Gemini 4 Carbon/, "Gemini 4 Neon") }
+      { print }' "$before" > "$SETTINGS" \
+      || { note "ERROR: renaming Carbon to Neon failed; restore $SETTINGS from $before."; return 1; }
+    note "renamed vertex-gemini-4-carbon to vertex-gemini-4-neon in $SETTINGS (the file before: $before)"
+  fi
   ensure_toml_block "[llm.providers.litellm]" <<EOF
 # fidfab: Fabro's built-in LiteLLM provider, pointed at the local proxy
 # (scripts/litellm-proxy.sh). api_model must match model_name in
 # docker/litellm/config.yaml. The workflows select vertex-gemini-3.8-flash in
-# their workflow.toml [run.model]; no workflow uses vertex-gemini-4-carbon, which
-# a native node can pin. ACP stages (Claude Code, Codex) ignore both.
-# The reasoning_effort capability lets the workflows request their effort level (medium);
+# their workflow.toml [run.model]; the preflight and the review that stands in for
+# Codex pin vertex-gemini-4-neon. ACP stages (Claude Code, Codex) ignore both.
+# The reasoning_effort capability lets the workflows request their effort level (medium, high);
 # Fabro only sends reasoning_effort to a model whose catalog row declares it.
 [llm.providers.litellm]
 base_url = "http://localhost:$port/v1"
@@ -301,27 +364,32 @@ capabilities = { text = true, tools = true, reasoning = true, reasoning_effort =
 protocol_options = { reasoning_effort_levels = true }
 small_default = true
 
-[llm.providers.litellm.models."vertex-gemini-4-carbon"]
-display_name = "Gemini 4 Carbon (Vertex AI)"
-api_model = "gemini-4-carbon"
+[llm.providers.litellm.models."vertex-gemini-4-neon"]
+display_name = "Gemini 4 Neon (Vertex AI)"
+api_model = "gemini-4-neon"
 limits = { context_tokens = 1048576, max_output_tokens = 65536 }
 capabilities = { text = true, tools = true, reasoning = true, reasoning_effort = { low = true, medium = true, high = true } }
 protocol_options = { reasoning_effort_levels = true }
 EOF
   # An existing block is left alone (it may hold the user's own settings), so say what it lacks.
-  # shortcut: whole-file literal match, so the same text in a comment or another provider hides
-  # the warning; parse the TOML if settings.toml gains a second localhost provider.
-  local want model
+  # shortcut: whole-file line match, so the same line in another provider's table hides the
+  # warning; parse the TOML if settings.toml gains a second localhost provider.
+  local want model wants
   for want in "base_url = \"http://localhost:$port/v1\"" \
     '[llm.providers.litellm.models."vertex-gemini-3.8-flash"]' \
-    '[llm.providers.litellm.models."vertex-gemini-4-carbon"]'; do
-    grep -qF -- "$want" "$SETTINGS" \
+    '[llm.providers.litellm.models."vertex-gemini-4-neon"]'; do
+    # Comments, quotes and whitespace aside (a CRLF file's \r too); whole lines, so that a base_url
+    # of .../v1beta is not taken for .../v1, and a row "vertex-gemini-4-neon.1" not for Neon.
+    grep -qxF -- "${want//[\" ]/}" <(sed -e 's/#.*//' -e "s/[\"'[:space:]]//g" "$SETTINGS") \
       || note "WARNING: $SETTINGS lacks $want; edit [llm.providers.litellm] to match docs/vertex-ai-litellm.md section 7"
   done
-  # Fabro sends reasoning_effort only to a model whose own row declares both keys, so check
-  # each Gemini section rather than the whole file.
-  for model in vertex-gemini-3.8-flash vertex-gemini-4-carbon; do
-    for want in 'capabilities.reasoning_effort' 'protocol_options.reasoning_effort_levels = true'; do
+  # Fabro sends reasoning_effort only to a model whose own row declares both keys and the level,
+  # so check each Gemini section rather than the whole file, for each level the workflows request
+  # of it: medium of both, high of Neon (the review that stands in for Codex, large's critique).
+  for model in vertex-gemini-3.8-flash vertex-gemini-4-neon; do
+    wants=('capabilities.reasoning_effort.medium = true' 'protocol_options.reasoning_effort_levels = true')
+    [[ $model == vertex-gemini-4-neon ]] && wants+=('capabilities.reasoning_effort.high = true')
+    for want in "${wants[@]}"; do
       litellm_model_has "$model" "$want" \
         || note "WARNING: $SETTINGS [llm.providers.litellm.models.\"$model\"] lacks $want; edit it to match docs/vertex-ai-litellm.md section 7"
     done
@@ -338,7 +406,7 @@ EOF
     set_secret LITELLM_API_KEY "LiteLLM proxy master key (scripts/litellm-proxy.sh)"
   fi
   fabro server restart --no-upgrade-check >/dev/null 2>&1 || true
-  for model in vertex-gemini-3.8-flash vertex-gemini-4-carbon; do
+  for model in vertex-gemini-3.8-flash vertex-gemini-4-neon; do
     fabro model test --model "$model" --tools --no-upgrade-check \
       || note "$model test failed; check scripts/litellm-proxy.sh status and the proxy logs"
   done

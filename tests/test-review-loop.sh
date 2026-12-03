@@ -282,7 +282,7 @@ check "$loop: an image with the helper ends a pass that changed nothing" \
 
 # --- components/codex-review.fabro ------------------------------------------------------------
 # Fabro ends a run whose node fails three times with the same error, so once a person went on
-# without the independent review, the later passes must not call DeepSeek again.
+# without the independent review, the later passes must not call Gemini again.
 cx=components/codex-review.fabro
 all="$(edges "$cx")"
 readable "$cx" "$all"

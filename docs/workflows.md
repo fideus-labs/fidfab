@@ -7,9 +7,9 @@ components.
 ## How it fits together
 
 1. You start a run with a goal (`--goal "…"` or `--goal-file task.md`). Before its work starts, the
-   run tries Claude and each wall's tool (CodeRabbit, Codex, DeepSeek), and stops at a gate when Claude or
-   CodeRabbit is down, or when neither Codex nor DeepSeek answers; Codex alone down is recorded, and
-   DeepSeek reviews in its place. Each check is one short request to its model, which a metered
+   run tries Claude and each wall's tool (CodeRabbit, Codex, Gemini), and stops at a gate when Claude or
+   CodeRabbit is down, or when neither Codex nor Gemini answers; Codex alone down is recorded, and
+   Gemini reviews in its place. Each check is one short request to its model, which a metered
    account pays for like any other. For `medium` and
    `large`, a Claude Code (fable) session first produces planning documents and pauses at a
    human gate; you approve or type feedback, as many rounds as needed.
@@ -22,14 +22,14 @@ components.
    the approach taken per finding. The ponytail review is the `ponytail-review` skill of the
    plugin in the sandbox image; in an image built before the plugin was added, the stage
    records the review as skipped, so rebuild the image. A Codex review that cannot run (a
-   usage limit, a login) is done by DeepSeek instead, and so is every later one of the run once
-   Codex is down; only when DeepSeek fails too does the review stop at a human gate. A
+   usage limit, a login) is done by Gemini instead, and so is every later one of the run once
+   Codex is down; only when Gemini fails too does the review stop at a human gate. A
    CodeRabbit review that cannot run stops at a human gate. At either gate, retry once it is
    lifted, or continue without the review (Claude's built-in review stands in for CodeRabbit),
    which the records and the PR description say; continuing holds for every later review of
-   the run. A retry at the CodeRabbit gate is free; DeepSeek's third failure in a run ends the
+   the run. A retry at the CodeRabbit gate is free; Gemini's third failure in a run ends the
    run, however many retries worked between. Once Codex is down in a run, a retry of the
-   independent review is DeepSeek's, so it waits for DeepSeek to recover even if Codex has; a
+   independent review is Gemini's, so it waits for Gemini to recover even if Codex has; a
    new run tries Codex again. The Codex, Claude and CodeRabbit reviews run again while a pass
    still changed the code, five passes at most ([The review loop](#the-review-loop)).
    Any other failed stage
@@ -51,8 +51,9 @@ components.
 The models, effort levels, and tools for each step are declared in the DOT graphs under
 `.fabro/workflows/` and the components under `components/`; the prompts are plain Markdown
 under `components/prompts/`. The review prompt used by both the Codex and Claude review stages
-is `components/prompts/partials/review-priorities.md`. Native nodes without an explicit model
-use the `[run.model]` in each `workflow.toml` (`vertex-gemini-3.8-flash` on the `litellm`
+is `components/prompts/partials/review-priorities.md`. The native nodes (the preflight's Gemini
+check and the review in place of Codex) pin `vertex-gemini-4-neon`; one without an explicit
+model uses the `[run.model]` in each `workflow.toml` (`vertex-gemini-3.8-flash` on the `litellm`
 provider).
 
 ### Effort levels
@@ -68,7 +69,8 @@ against this table, using the role word in each node's `class` (`implement`, `re
 | Verify and address after the Claude review, the Codex review and the ponytail review | `xhigh` |
 | Claude and Codex review (ponytail review, Codex review, Claude review, CodeRabbit and built-in review, security review, personal-data security audit, `large` roadmap critique) | `high` |
 | Every other Claude and Codex stage (coverage, verify and address after the other reviews, personal-data decision, commit, pull request, steward, history rewrite) | `medium` |
-| Gemini (the `[run.model]` default, and any native node) | `medium` |
+| Gemini 4 Neon where it reviews in place of Codex (the code, or the `large` roadmap critique) | `high` |
+| Every other Gemini stage (the `[run.model]` default, the preflight check) | `medium` |
 
 Claude Code and Codex take the level from `--effort` on the node's `acp.command`; Gemini takes
 `reasoning_effort` on the node and `[run.model.controls]` in `workflow.toml`.
@@ -97,13 +99,13 @@ The Codex, Claude and CodeRabbit reviews are one stage of the workflow graphs, `
   handled. A workflow that enters the loop again, for another version, first gets the last
   records of the earlier loop moved the same way.
 - Once you continue at the CodeRabbit gate with Claude's built-in review, the later passes use
-  it as well, as they use DeepSeek once Codex is down, and once you continue without the
+  it as well, as they use Gemini once Codex is down, and once you continue without the
   independent review they skip it: a tool you gave up on is not called again in the same run.
 - Fabro ends a run at the third failure of a node, counted over the whole run: a retry that
   worked in between does not reset it. A CodeRabbit that is down does not fail a node (the
   nodes that call it route to the wait or the gate instead), so retrying at the CodeRabbit
-  gate costs only the time, in every pass. DeepSeek's review is an agent stage, which fails
-  when DeepSeek cannot answer: retry at the independent-review gate only once the limit is
+  gate costs only the time, in every pass. Gemini's review is an agent stage, which fails
+  when Gemini cannot answer: retry at the independent-review gate only once the limit is
   lifted, since its third failure in the run, in any pass, ends the run.
 
 Every pass is a full Codex, Claude and CodeRabbit review with its fixes, so a branch whose
