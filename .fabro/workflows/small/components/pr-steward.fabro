@@ -1,8 +1,18 @@
 // Component: pr-steward
 // Loop: read the PR status; if anything needs attention, Claude (opus) addresses
-// review comments, rebases on conflicts, and fixes failing CI. Wait an hour
-// between iterations. Exit when there are no unresolved comments, no conflicts
-// and all checks are green.
+// review comments, rebases on conflicts, and fixes failing CI. Between
+// iterations, wait for an event on the pull request (a review, a merge conflict,
+// a check suite that fails or is the last to complete) or three hours, whichever
+// comes first. Exit when there are no unresolved comments, no conflicts and all
+// checks are green.
+//
+// The wait is fidfab-pr-wait, which sleeps an hour where GitHub's event streams
+// are not available; an image without the helper sleeps it here. Its timeout is
+// explicit and above the helper's three hours: Fabro ends a script node after 10
+// minutes otherwise. The helper prints a line every half hour, since a stage
+// quiet for the graph's stall_timeout gets the run cancelled. A wait that fails
+// all the same goes on to the status check. After a failed steward nothing on
+// the pull request is waited for, so that retry keeps its plain hour (backoff).
 //
 // Review comments are untrusted input (anyone can comment on a public PR), so by
 // default a human sees each unresolved thread with its author, quoted inert,
@@ -37,7 +47,9 @@ digraph PRSteward {
            backend="acp", acp.command="fidfab-claude-acp --model opus --effort medium",
            prompt="@prompts/pr-steward-revise.md", fidelity="truncate", max_visits=200]
   publish [label="Push and post replies", script="fidfab-pr-reply", retry_policy="linear", max_visits=200]
-  wait    [label="Wait 1 hour", shape=insulator, duration="60m", max_visits=200]
+  wait    [label="Wait for a PR event (3 hours at most, 1 hour without events)", timeout="185m", max_visits=200,
+           script="if command -v fidfab-pr-wait >/dev/null; then fidfab-pr-wait; else sleep 3600; fi"]
+  backoff [label="Wait 1 hour", shape=insulator, duration="60m", max_visits=200]
   done    [shape=diamond, label="PR green & quiet"]
 
   start   -> status
@@ -58,7 +70,9 @@ digraph PRSteward {
   publish -> wait
   publish -> preview  [condition="outcome=failed"]  // refused or failed: show the human again
   steward -> wait
-  steward -> wait    [condition="outcome=failed"]  // a usage limit or another failure: try again after the hour
+  steward -> backoff [condition="outcome=failed"]  // a usage limit or another failure: try again after the hour
+  backoff -> status
   wait    -> status
+  wait    -> status  [condition="outcome=failed"]
   done    -> exit
 }

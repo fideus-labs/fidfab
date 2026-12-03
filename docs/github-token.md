@@ -209,7 +209,13 @@ What changes under the App:
   enough.
 - fidfab has not run under the App strategy yet. One thing to watch: `fidfab-pr-status` tells
   the steward's own replies apart by the token's login (`viewer`). If an installation token
-  cannot read it, threads the steward already answered are listed again every round.
+  cannot read it, threads the steward already answered are listed again every round. Another:
+  the steward's wait listens to the pull request's events with one `gh` process for up to three
+  hours, on the token it started with, and an installation token is valid for one. Whether
+  such a token may open an event stream, and what `gh` does when it expires under an open
+  one, are untested. Where the stream cannot be opened the wait is the hour's sleep it was
+  before, and a stream that ends in an error after that hour ends the wait, so the next one
+  starts on a fresh token; a stream that only went quiet would hold the steward its three hours.
 
 ## Fine-grained token
 

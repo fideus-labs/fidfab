@@ -4,9 +4,11 @@
 # routes gated runs to the human screen. fidfab-pr-reply posts only replies to screened
 # threads, pushes first, and does not repeat posted replies when a retry follows a failure;
 # its preview flags a push that fails a dry run, without running the pre-push hook.
+# fidfab-pr-wait ends the steward's wait on a pull request event, three hours at most, and sleeps
+# an hour where the event stream is not to be had.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bin="$PWD/docker/rootfs/usr/local/bin"
+root="$PWD" bin="$PWD/docker/rootfs/usr/local/bin"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C.UTF-8 GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com \
   GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
@@ -32,6 +34,20 @@ case "$*" in
   *viewer*) [[ -z "${GH_NO_VIEWER:-}" ]] || exit 1; echo 'fabro-bot[bot]' ;;
   *reviewThreads*) [[ -z "${GH_FAIL_THREADS:-}" ]] || exit 1; cat "${THREADS:-$FIX/threads.json}"
     if [[ -n "${PAGE2:-}" && " $* " == *" --paginate "* ]]; then cat "$PAGE2"; fi ;;
+  # The listener is quiet for $GH_EVENT_DELAY seconds, prints $EVENTS, then hangs
+  # ($GH_EVENT_HANG) or exits (8, gh's timeout, unless $GH_EVENT_RC); gh pr checks lists a
+  # check in progress for its first $GH_CHECKS_PENDING calls, beside one in $GH_CHECKS_STATE.
+  "event listen"*)
+    echo "$*" > "$FIX/listen"; echo $$ > "$FIX/listener"
+    [[ -z "${GH_EVENT_DELAY:-}" ]] || timeout "$GH_EVENT_DELAY" tail -f /dev/null
+    for e in ${EVENTS:-}; do echo "$e"; done
+    [[ -z "${GH_EVENT_HANG:-}" ]] || exec tail -f /dev/null
+    exit "${GH_EVENT_RC:-8}" ;;
+  "pr checks"*)
+    echo checks >> "$FIX/checks"
+    (( $(wc -l < "$FIX/checks") > ${GH_CHECKS_PENDING:-0} )) && { echo '[{"bucket":"pass","state":"SUCCESS"}]'; exit 0; }
+    echo "[{\"bucket\":\"pending\",\"state\":\"IN_PROGRESS\"},{\"bucket\":\"${GH_CHECKS_BUCKET:-pass}\",\"state\":\"${GH_CHECKS_STATE:-SUCCESS}\"}]"
+    exit 8 ;;
   *) echo "gh stub: unexpected call: $*" >&2; exit 2 ;;
 esac
 STUB
@@ -178,5 +194,56 @@ check "the retry succeeds"                          quiet fidfab-pr-reply
 check "each reply posted once, resolved if asked"   test "$(paste -sd ' ' "$FIX/calls")" = "resolve PRRT_1 reply PRRT_1 reply PRRT_2"
 check "posted replies carry the steward marker"     test "$(grep -c '^<!-- fidfab-steward -->$' "$FIX/bodies")" = 2
 check "the replies file is removed"                 test ! -e "$r"
+
+# fidfab-pr-wait, with sleep stubbed too: a wait that slept leaves the seconds in $FIX/slept.
+mkdir "$tmp/nosleep"
+printf '#!/bin/sh\necho "$1" > "$FIX/slept"\n' > "$tmp/nosleep/sleep"; chmod +x "$tmp/nosleep/sleep"
+pr_wait() { rm -f "$FIX"/{slept,checks,listen}; env PATH="$tmp/nosleep:$PATH" "$@" fidfab-pr-wait 2>&1; }
+review=com.github.pull_request.review.submitted.v1 suite=com.github.pull_request.check_suite.status.changed.v1
+w="$tmp/wait"
+pr_wait EVENTS="$review" GH_EVENT_HANG=1 > "$w"
+check "a review ends the wait"                      grep -qF "$review" "$w"
+check "... without the hour's sleep"                test ! -e "$FIX/slept"
+check "... and stops the listener"                  not quiet kill -0 "$(cat "$FIX/listener")"
+check "the wait listens to the pull request"        grep -qF -- '--resource https://github.com/o/r/pull/7 ' "$FIX/listen"
+check "... for reviews, conflicts and check suites" grep -qF -- "--event $review,com.github.pull_request.merge_conflict.v1,$suite " "$FIX/listen"
+pr_wait EVENTS="$suite $suite" GH_CHECKS_PENDING=1 GH_EVENT_HANG=1 > "$w"
+check "a check suite with checks pending waits on"  test "$(wc -l < "$FIX/checks")" = 2
+check "... with a line of output, as a quiet one"   test "$(grep -c 'checks still pending$' "$w")" = 1
+check "... the suite that leaves none ends the wait" grep -qxF "fidfab-pr-wait: $suite" "$w"
+# gh pr checks exits 8 here too: it does not count a cancelled check as failed, fidfab-pr-status does.
+pr_wait EVENTS="$suite" GH_CHECKS_PENDING=1 GH_CHECKS_BUCKET=cancel GH_CHECKS_STATE=CANCELLED GH_EVENT_HANG=1 > "$w"
+check "a cancelled check ends the wait, others pending" grep -qxF "fidfab-pr-wait: $suite" "$w"
+pr_wait EVENTS="$suite" GH_CHECKS_PENDING=1 > "$w"
+check "no event in three hours: no sleep on top"      test ! -e "$FIX/slept"
+check "... three hours the listener was given"        grep -qF -- '--timeout 10800 ' "$FIX/listen"
+check "without event streams the wait succeeds"     quiet pr_wait GH_EVENT_RC=1
+check "... after the rest of an hour's sleep"       test "$(cat "$FIX/slept")" -gt 3590 -a "$(cat "$FIX/slept")" -le 3600
+check "without a pull request too"                  quiet pr_wait GH_NO_PR=1
+check "... after the sleep, with no listener"       test -e "$FIX/slept" -a ! -e "$FIX/listen"
+# With the helper's half hour and hour cut to a second: a quiet listener still gets output
+# (Fabro cancels a run quiet for its stall_timeout), and a stream lost after the hour is not slept on.
+mkdir "$tmp/quick"
+sed 's/^beat=[0-9]*/beat=1/; s/^nap=[0-9]*/nap=1/' "$bin/fidfab-pr-wait" > "$tmp/quick/fidfab-pr-wait"; chmod +x "$tmp/quick/fidfab-pr-wait"
+pr_wait PATH="$tmp/quick:$tmp/nosleep:$PATH" GH_EVENT_DELAY=3 GH_EVENT_RC=1 > "$w"
+check "a quiet listener leaves a line of output"    grep -qF 'fidfab-pr-wait: listening' "$w"
+check "a stream lost after the hour is not slept on" test ! -e "$FIX/slept"
+beat="$(sed -n 's/^beat=\([0-9]*\).*/\1/p' "$bin/fidfab-pr-wait")"
+for g in "$root"/.fabro/workflows/*/workflow.fabro; do
+  hours="$(sed -n 's/.*stall_timeout="\([0-9]*\)h".*/\1/p' "$g")"
+  check "${g#"$root"/.fabro/workflows/}: that output comes within the stall timeout" test "$((${hours:-0} * 3600))" -gt "$beat"
+done
+# The node's own script sleeps in an image without the helper, and its timeout (Fabro's default
+# ends a script node after 10 minutes) leaves the helper its three hours. A failed steward is
+# tried again after an hour, not after the next event.
+node="$(sed -n 's/.*script="\(if command -v fidfab-pr-wait[^"]*\)".*/\1/p' "$root/components/pr-steward.fabro")"
+check "the wait node runs the helper"               grep -qF "$review" <(env PATH="$tmp/nosleep:$PATH" EVENTS="$review" sh -c "$node" 2>&1)
+rm -f "$FIX/slept"; env -i FIX="$FIX" PATH="$tmp/nosleep" /bin/sh -c "$node"
+check "an image without the helper sleeps the hour" test "$(cat "$FIX/slept")" = 3600
+minutes="$(sed -n 's/^ *wait *\[.*timeout="\([0-9]*\)m".*/\1/p' "$root/components/pr-steward.fabro")"
+check "the wait node outlasts the helper's three hours" test "$((${minutes:-0} * 60))" -gt "$(sed -n 's/^listen=\([0-9]*\).*/\1/p' "$bin/fidfab-pr-wait")"
+check "a wait that fails still leads to the status" grep -q '^ *wait *-> status *\[condition="outcome=failed"\]' "$root/components/pr-steward.fabro"
+check "a failed steward waits its plain hour"       grep -q '^ *steward -> backoff *\[condition="outcome=failed"\]' "$root/components/pr-steward.fabro"
+check "... an insulator that leads to the status"   test "$(grep -c -e '^ *backoff *\[.*shape=insulator, duration="60m"' -e '^ *backoff -> status$' "$root/components/pr-steward.fabro")" = 2
 
 exit "$fail"
