@@ -214,7 +214,7 @@ docker/
   build.sh               local build with optional baked-in target repository
   config/                Claude Code and Codex settings baked into the image
   rootfs/usr/local/bin/  fidfab-* helpers used by the workflows
-  rootfs/usr/local/lib/fidfab/  jq library: quote.jq renders untrusted text inert
+  rootfs/usr/local/lib/fidfab/  jq library: quote.jq renders untrusted text inert, checks.jq counts a PR's failed and pending checks
   litellm/config.yaml    LiteLLM proxy model list (Gemini on Vertex AI)
 scripts/
   setup.sh               host setup (Fabro, git author, LiteLLM provider, Brave, agents, environment, doctor, GitHub App)

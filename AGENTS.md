@@ -59,7 +59,7 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
-  `fidfab-pr-reply`, `fidfab-pr-wait`, `quote.jq`, the wait or backoff node of
+  `fidfab-pr-reply`, `fidfab-pr-wait`, `quote.jq`, `checks.jq`, the wait or backoff node of
   `pr-steward.fabro` or a workflow graph's `stall_timeout`.
 - `tests/test-review-wrappers.sh` must pass after any change to `fidfab-codex-acp`,
   `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
@@ -102,9 +102,14 @@ a Docker sandbox image and tests. Keep the following in mind.
   workflow's `stall_timeout`.
 - `gh event listen` (gh 2.105, a preview on `github.com`) exits 8 at its `--timeout` and 1 when
   it cannot subscribe, and reports nothing from before it attached: `fidfab-pr-wait` keeps one
-  `--follow` listener for its whole wait and reads `gh pr checks` after each check suite event
+  `--follow` listener for its whole wait and reads the checks after each check suite event
   (probe runs on 2026-12-03, gh 2.106.0). A subscription belongs to the account, which may
   hold a limited number, and expires after 24 hours.
+- `gh pr checks` lists only the latest run of a check (same name, workflow and event), while
+  `gh pr view --json statusCheckRollup` has every entry, a cancelled run beside its rerun
+  included (`aggregate.go` and `export_pr.go` of gh 2.106.0, read on 2026-12-03).
+  `fidfab-pr-status` and `fidfab-pr-wait` both count the rollup, with `checks.jq`: a wait that
+  counted otherwise would go on where the status check has work for the steward.
 - Fabro authenticates an ACP agent whose `initialize` lists `authMethods`, and only with an
   `api-key` method. codex-acp always lists one, so `fidfab-codex-acp` empties the list when
   `auth.json` exists (a ChatGPT login, or an API key in it); Claude's adapter lists none.

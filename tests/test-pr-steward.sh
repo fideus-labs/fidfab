@@ -21,6 +21,12 @@ cat > "$tmp/stub/gh" <<'STUB'
 #!/usr/bin/env bash
 t=""; for a in "$@"; do [[ "$a" == t=* ]] && t="${a#t=}"; [[ "$a" == b=* ]] && b="${a#b=}"; done
 case "$*" in
+  # fidfab-pr-wait's read of the checks: $CHECKS for its first $GH_CHECKS_PENDING calls, then
+  # the pull request whose checks have all passed.
+  "pr view "*" --json statusCheckRollup")
+    echo checks >> "$FIX/checks"
+    (( $(wc -l < "$FIX/checks") > ${GH_CHECKS_PENDING:-0} )) && exec cat "$FIX/pr.json"
+    cat "${CHECKS:-$FIX/checks-pending.json}" ;;
   "pr view"*)
     [[ -z "${GH_NO_PR:-}" ]] || { echo 'no pull requests found for branch "feature"' >&2; exit 1; }
     [[ -z "${GH_FAIL_PR:-}" ]] || { echo 'GraphQL: Resource not accessible by personal access token' >&2; exit 1; }
@@ -35,19 +41,13 @@ case "$*" in
   *reviewThreads*) [[ -z "${GH_FAIL_THREADS:-}" ]] || exit 1; cat "${THREADS:-$FIX/threads.json}"
     if [[ -n "${PAGE2:-}" && " $* " == *" --paginate "* ]]; then cat "$PAGE2"; fi ;;
   # The listener is quiet for $GH_EVENT_DELAY seconds, prints $EVENTS, then hangs
-  # ($GH_EVENT_HANG) or exits (8, gh's timeout, unless $GH_EVENT_RC); gh pr checks lists a
-  # check in progress for its first $GH_CHECKS_PENDING calls, beside one in $GH_CHECKS_STATE.
+  # ($GH_EVENT_HANG) or exits (8, gh's timeout, unless $GH_EVENT_RC).
   "event listen"*)
     echo "$*" > "$FIX/listen"; echo $$ > "$FIX/listener"
     [[ -z "${GH_EVENT_DELAY:-}" ]] || timeout "$GH_EVENT_DELAY" tail -f /dev/null
     for e in ${EVENTS:-}; do echo "$e"; done
     [[ -z "${GH_EVENT_HANG:-}" ]] || exec tail -f /dev/null
     exit "${GH_EVENT_RC:-8}" ;;
-  "pr checks"*)
-    echo checks >> "$FIX/checks"
-    (( $(wc -l < "$FIX/checks") > ${GH_CHECKS_PENDING:-0} )) && { echo '[{"bucket":"pass","state":"SUCCESS"}]'; exit 0; }
-    echo "[{\"bucket\":\"pending\",\"state\":\"IN_PROGRESS\"},{\"bucket\":\"${GH_CHECKS_BUCKET:-pass}\",\"state\":\"${GH_CHECKS_STATE:-SUCCESS}\"}]"
-    exit 8 ;;
   *) echo "gh stub: unexpected call: $*" >&2; exit 2 ;;
 esac
 STUB
@@ -89,6 +89,11 @@ jq '.mergeable = "CONFLICTING"' "$FIX/pr.json" > "$FIX/conflict.json"
 # Legacy commit statuses (StatusContext) report state only, no status or conclusion.
 jq '.statusCheckRollup += [{context: "ci/legacy", state: "FAILURE"}]' "$FIX/pr.json" > "$FIX/status-failed.json"
 jq '.statusCheckRollup += [{context: "ci/legacy", state: "EXPECTED"}]' "$FIX/pr.json" > "$FIX/status-expected.json"
+jq '.statusCheckRollup += [{name: "build", status: "IN_PROGRESS", conclusion: ""}]' "$FIX/pr.json" > "$FIX/checks-pending.json"
+# A run cancelled and started again on the same commit: the rollup has both, gh pr checks only the later.
+jq '.statusCheckRollup = [{name: "build", status: "COMPLETED", conclusion: "CANCELLED", startedAt: "2026-12-03T10:00:00Z"},
+                          {name: "build", status: "IN_PROGRESS", conclusion: "", startedAt: "2026-12-03T10:05:00Z"}]' \
+  "$FIX/pr.json" > "$FIX/checks-replaced.json"
 
 git init -q --bare "$tmp/origin.git"
 git init -q -b feature "$tmp/repo"
@@ -134,6 +139,8 @@ check "gated conflicts still go to the steward"     test "$(PR="$FIX/conflict.js
 check "nothing unresolved and green: done"          test "$(THREADS="$FIX/resolved.json" fidfab-pr-status | label)" = "done"
 check "a failed legacy status is not done"          test "$(PR="$FIX/status-failed.json" THREADS="$FIX/resolved.json" fidfab-pr-status | label)" = work
 check "an expected legacy status is pending"        test "$(PR="$FIX/status-expected.json" THREADS="$FIX/resolved.json" fidfab-pr-status | label)" = pending
+check "a check that still runs is pending"          test "$(PR="$FIX/checks-pending.json" THREADS="$FIX/resolved.json" fidfab-pr-status | label)" = pending
+check "a cancelled run counts, its rerun pending"   test "$(PR="$FIX/checks-replaced.json" THREADS="$FIX/resolved.json" fidfab-pr-status | label)" = work
 check "... recorded as pr_status (logical-commits)" test "$(THREADS="$FIX/resolved.json" fidfab-pr-status | tail -n1 | jq -r .context_updates.pr_status)" = "done"
 check "... with the head it cleared"                test "$(cat .fidfab/reviews/pr-head)" = 0123456789abcdef0123456789abcdef01234567
 check "threads on later pages are listed"           grep -qF 'id PRRT_5' <(THREADS="$FIX/resolved.json" PAGE2="$FIX/page2.json" fidfab-pr-status)
@@ -207,13 +214,16 @@ check "... without the hour's sleep"                test ! -e "$FIX/slept"
 check "... and stops the listener"                  not quiet kill -0 "$(cat "$FIX/listener")"
 check "the wait listens to the pull request"        grep -qF -- '--resource https://github.com/o/r/pull/7 ' "$FIX/listen"
 check "... for reviews, conflicts and check suites" grep -qF -- "--event $review,com.github.pull_request.merge_conflict.v1,$suite " "$FIX/listen"
-pr_wait EVENTS="$suite $suite" GH_CHECKS_PENDING=1 GH_EVENT_HANG=1 > "$w"
+# The listener of these ends after its events: a wait that goes on wrongly fails, it does not hang.
+pr_wait EVENTS="$suite $suite" GH_CHECKS_PENDING=1 > "$w"
 check "a check suite with checks pending waits on"  test "$(wc -l < "$FIX/checks")" = 2
 check "... with a line of output, as a quiet one"   test "$(grep -c 'checks still pending$' "$w")" = 1
 check "... the suite that leaves none ends the wait" grep -qxF "fidfab-pr-wait: $suite" "$w"
-# gh pr checks exits 8 here too: it does not count a cancelled check as failed, fidfab-pr-status does.
-pr_wait EVENTS="$suite" GH_CHECKS_PENDING=1 GH_CHECKS_BUCKET=cancel GH_CHECKS_STATE=CANCELLED GH_EVENT_HANG=1 > "$w"
-check "a cancelled check ends the wait, others pending" grep -qxF "fidfab-pr-wait: $suite" "$w"
+# The wait counts the checks as the status does (above): it ends where the status has work.
+pr_wait EVENTS="$suite" GH_CHECKS_PENDING=1 CHECKS="$FIX/checks-replaced.json" > "$w"
+check "a cancelled run ends the wait, its rerun pending" grep -qxF "fidfab-pr-wait: $suite" "$w"
+pr_wait EVENTS="$suite" GH_CHECKS_PENDING=1 CHECKS="$FIX/none" > "$w"
+check "checks that cannot be read end the wait"     grep -qxF "fidfab-pr-wait: $suite" "$w"
 pr_wait EVENTS="$suite" GH_CHECKS_PENDING=1 > "$w"
 check "no event in three hours: no sleep on top"      test ! -e "$FIX/slept"
 check "... three hours the listener was given"        grep -qF -- '--timeout 10800 ' "$FIX/listen"

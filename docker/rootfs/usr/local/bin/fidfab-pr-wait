@@ -20,8 +20,7 @@ listen=10800   # seconds; the timeout of the wait node in pr-steward.fabro must 
 nap=3600       # seconds to wait without events: the hour the steward slept before them
 beat=1800      # seconds between lines of output: a quiet stage runs into the graph's stall_timeout
 events=com.github.pull_request.review.submitted.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1
-running='any(.[]; .bucket == "pending") and all(.[]; .state
-  | IN("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR") | not)'
+lib="$(dirname "$(readlink -f "$0")")/../lib/fidfab"
 
 # Both reads of the pull request are bounded: a request that hangs would keep the stage quiet,
 # and its own deadline is hours away.
@@ -35,11 +34,14 @@ if [[ -n "$url" ]]; then
     if (( rc > 128 )); then echo "fidfab-pr-wait: listening, $((SECONDS / 60)) minutes so far"; continue; fi
     (( rc == 0 )) || break   # the listener ended
     if [[ "$event" == *check_suite* ]]; then
-      # Other checks still run and none has failed, as fidfab-pr-status counts failures (gh's
-      # exit status does not count a cancelled check as one). The line is output too: events
-      # that keep coming would otherwise keep the stage quiet.
-      checks="$(timeout 60 gh pr checks "$url" --json bucket,state 2>/dev/null)"
-      if jq -e "$running" <<<"$checks" >/dev/null 2>&1; then
+      # Other checks still run and none has failed: the status check would only send the steward
+      # back here. Read and counted as fidfab-pr-status does (checks.jq), not with gh pr checks,
+      # which leaves out a cancelled run once a later one has its name. Checks that cannot be
+      # read end the wait. The line is output too: events that keep coming would otherwise keep
+      # the stage quiet.
+      checks="$(timeout 60 gh pr view "$url" --json statusCheckRollup 2>/dev/null)"
+      if jq -e -L "$lib" 'include "checks"; [.statusCheckRollup[]?] | any(pending) and all(failed | not)' \
+          <<<"$checks" >/dev/null 2>&1; then
         echo "fidfab-pr-wait: $event, checks still pending"; continue
       fi
     fi

@@ -49,9 +49,9 @@ url="$(jq -r .url <<<"$pr_json")"
 mergeable="$(jq -r .mergeable <<<"$pr_json")"          # MERGEABLE | CONFLICTING | UNKNOWN
 jq -r '.headRefOid // empty' <<<"$pr_json" > "$out/pr-head"
 checks_total="$(jq '[.statusCheckRollup[]?] | length' <<<"$pr_json")"
-# Check runs carry status and conclusion; legacy commit statuses (StatusContext) only state.
-checks_failed="$(jq '[.statusCheckRollup[]? | select((.conclusion // .state // "") as $c | ($c|ascii_upcase) | IN("FAILURE","TIMED_OUT","CANCELLED","ACTION_REQUIRED","STARTUP_FAILURE","ERROR"))] | length' <<<"$pr_json")"
-checks_pending="$(jq '[.statusCheckRollup[]? | select((.status // "COMPLETED") != "COMPLETED" or ((.conclusion // "") == "" and ((.state // "")|ascii_upcase|IN("PENDING","EXPECTED"))))] | length' <<<"$pr_json")"
+# checks.jq says which checks count as failed and as pending; fidfab-pr-wait counts with it too.
+checks_failed="$(jq -L "$lib" 'include "checks"; [.statusCheckRollup[]? | select(failed)] | length' <<<"$pr_json")"
+checks_pending="$(jq -L "$lib" 'include "checks"; [.statusCheckRollup[]? | select(pending)] | length' <<<"$pr_json")"
 
 repo="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
 owner="${repo%%/*}"; name="${repo##*/}"
