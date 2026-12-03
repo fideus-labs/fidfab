@@ -53,7 +53,7 @@
 |---|---|---|---|
 | `small` | One-shot prompt | the preflight's, only when a wall is down; none other before implementation; steward review screening and reply approval | Branch, verified diff, PR, stewarded to green |
 | `medium` | `task_plan.md` / `findings.md` / `progress.md` via the [planning-with-files](https://github.com/OthmanAdi/planning-with-files) skill | the preflight's, only when a wall is down; plan approval loop; steward review screening and reply approval | Plan files committed with the implementation, PR |
-| `large` | Research-backed roadmap drafted interactively with Claude fable, critiqued by Codex terra (DeepSeek in its place when Codex fails; both failing stop at a gate) | the preflight's, only when a wall is down; draft approval, final approval; steward review screening and reply approval | `docs/roadmap/**.md` work items with implementation plans and acceptance criteria, each sized for `medium`; PR |
+| `large` | Research-backed roadmap drafted interactively with Claude fable, critiqued by Codex terra (Gemini in its place when Codex fails; both failing stop at a gate) | the preflight's, only when a wall is down; draft approval, final approval; steward review screening and reply approval | `docs/roadmap/**.md` work items with implementation plans and acceptance criteria, each sized for `medium`; PR |
 | `verify` | Existing branch | the preflight's, only when a wall is down; steward review screening and reply approval | Verification pipeline only, PR and steward |
 
 The steward gates are on by default and only appear when a PR has review threads awaiting a
@@ -76,8 +76,8 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 | `bootstrap.fabro` | Materialises credentials, ensures the checkout (deepens Fabro's shallow clone, or clones from the image's baked-in repo), attaches warm caches, records base/head refs and the plan slug |
 | `coverage.fabro` | opus checks the diff for uncovered behaviour and adds tests |
 | `simplify.fabro` | fable reviews the diff with the `ponytail-review` skill of the [ponytail](https://github.com/DietrichGebert/ponytail) plugin (bugs, risks, load, missing tests, speed, and code that can go), then opus verifies each finding and implements the valid ones |
-| `preflight.fabro` | Before the run's work starts, tries each wall's tool for real (CodeRabbit logged in, Codex and DeepSeek answering), and Claude, which the other stages run on, and records their state in `.fidfab/reviews/preflight.md`; stops at a gate when CodeRabbit is down, no independent reviewer answers or Claude does not (out of its usage limit, logged out) (re-check, or run with it down, recorded) |
-| `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, DeepSeek (Fabro's own provider, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error, however many retries worked between); when both fail, a gate (retry once the limit is lifted, since DeepSeek's third failure in the run ends it, or continue without it, recorded in `.fidfab/reviews/`) |
+| `preflight.fabro` | Before the run's work starts, tries each wall's tool for real (CodeRabbit logged in, Codex and Gemini answering), and Claude, which the other stages run on, and records their state in `.fidfab/reviews/preflight.md`; stops at a gate when CodeRabbit is down, no independent reviewer answers or Claude does not (out of its usage limit, logged out) (re-check, or run with it down, recorded) |
+| `codex-review.fabro` | Codex (terra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, Gemini 4 Neon (on Vertex AI through LiteLLM, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error, however many retries worked between); when both fail, a gate (retry once the limit is lifted, since Gemini's third failure in the run ends it, or continue without it, recorded in `.fidfab/reviews/`) |
 | `claude-review.fabro` | Same review by Claude (fable), then opus verifies and addresses |
 | `coderabbit-review.fabro` | `coderabbit review --agent` in a script node that routes to a gate unless the review completed (routes, not fails: Fabro ends a run at a node's third failure, however many retries worked between); if CodeRabbit is not logged in it waits 3 minutes and checks again; a review that cannot run stops at a gate (retry, or Claude's built-in code review, recorded as such, which then does every later review of the run too); opus fixes issues following section "4. Fix Issues (Autonomous Workflow)" of the [CodeRabbit code-review skill](https://github.com/coderabbitai/skills) |
 | `review-loop.fabro` | The three reviews above as one stage: Codex, Claude, CodeRabbit, then a script compares the branch diff with the one the pass began with; while a pass changed it, the three review the changed code again, five passes at most, and each pass's records are kept (`.fidfab/reviews-<n>/`). It imports the three components, so `scripts/sync-components.sh` puts it beside the workflow graph: `import="review-loop.fabro"` |
@@ -93,7 +93,7 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 ```text
  you ──(fabro run / web UI / VS Code)──▶ local Fabro server ──▶ LiteLLM proxy (127.0.0.1:4000)
                                            │                       └─▶ Vertex AI: Gemini 3.8 Flash,
-                                           │                           Gemini 4 Carbon
+                                           │                           Gemini 4 Neon
                                            │  injects vault secrets and GITHUB_TOKEN
                                            ▼
                                    docker: fidfab:latest  (Ubuntu 26.04)
@@ -106,7 +106,8 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 ```
 
 The Claude Code and Codex stages use your subscriptions; Fabro-native steps default to Gemini
-3.8 Flash on Google Cloud Vertex AI, reached through a local LiteLLM proxy.
+3.8 Flash on Google Cloud Vertex AI, reached through a local LiteLLM proxy, and Gemini 4 Neon,
+reached the same way, reviews in place of Codex when Codex is down.
 
 1. **Plan** -- you start a run with a goal (`--goal "…"` or `--goal-file task.md`). For
    `medium` and `large`, Claude Code (fable) first produces planning documents and pauses at a

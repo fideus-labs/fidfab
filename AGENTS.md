@@ -24,8 +24,9 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `scripts/sync-components.sh --check` must pass.
 - `tests/test-effort-levels.sh` must pass after any change to an agent node. Every Claude Code,
   Codex and Gemini node sets its effort explicitly: Claude implementation and planning `xhigh`,
-  Claude and Codex review and security `high`, and DeepSeek's review where it stands in for
-  Codex; everything else `medium`. The test derives the
+  Claude and Codex review and security `high`, and Gemini's review where it stands in for
+  Codex; everything else `medium`. Every Gemini node selects `model="vertex-gemini-4-neon"`
+  and `provider="litellm"`, the row `scripts/setup.sh` registers. The test derives the
   level from the agent and the role word in the node's `class` (`implement`, `review`,
   `security`, `verify`, `plan`, `git`, `decision`), so every agent node carries exactly one; a
   node whose class does not decide its level goes in the test's `override` table, as the verify
@@ -60,9 +61,10 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
   `fidfab-pr-reply` or `quote.jq`.
 - `tests/test-review-wrappers.sh` must pass after any change to `fidfab-codex-acp`,
-  `fidfab-coderabbit`, `fidfab-walls` or the credential step of `fidfab-bootstrap`.
-- `tests/test-fork-state.sh` must pass after any change to `fidfab-state` or to a helper that
-  reads `.fidfab/`; each such helper restores it first (`fidfab-state restore`) when `run.env` is missing.
+  `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
+- `tests/test-fork-state.sh` must pass after any change to `fidfab-state`, to a helper that
+  reads `.fidfab/` or to a script node that names it; each such helper and node restores it first
+  (`fidfab-state restore`) when `run.env` is missing, since a fork may start at it.
 - Every workflow graph sets `on_failure="exit"`, and every `workflow.toml` has the
   `fidfab-state save` hooks and excludes Fabro's hook context files from the checkpoints, never
   `.fidfab/` (`validate-workflows.sh` checks both).
@@ -102,12 +104,15 @@ a Docker sandbox image and tests. Keep the following in mind.
   signature is the node, the failure class and the message with digits replaced by `<n>`
   (probe runs on 2026-12-02, Fabro 0.423). A failure the graph expects is routed, not failed: a
   succeeded routing node adds nothing to the count, which is why `coderabbit-review.fabro`'s
-  `check`, `recheck` and `run` exit 0 and print a label. An agent node cannot route its own
-  failure, so a fallback inside a loop must stop calling the tool that failed:
-  `codex-review.fabro` routes on `context.walls_codex`, which `fidfab-walls down codex` sets,
+  `check`, `recheck` and `run` and `preflight.fabro`'s `verdict` exit 0 and print a label. An
+  agent node cannot route its own failure, so a fallback inside a loop must stop calling the
+  tool that failed: `codex-review.fabro` routes on `context.walls_codex`, which
+  `fidfab-walls down codex` sets,
   and on `context.walls_independent`, which its `skipped` node sets when a person continues
   without the independent review; `coderabbit-review.fabro` on `context.walls_coderabbit`,
-  which its own `down` node sets when a person continues without CodeRabbit.
+  which its own `down` node sets when a person continues without CodeRabbit; `preflight.fabro`
+  probes Gemini again only while Codex is down, once `context.walls_gemini` (which
+  `fidfab-walls coderabbit` does not reset) says it failed in the run.
 - Fabro routes a routing node by the last JSON object in its output that carries a routing field
   (`preferred_next_label`, `outcome`, `failure_reason`, `suggested_next_ids`,
   `context_updates`); other JSON lines before it, such as CodeRabbit's agent output, are

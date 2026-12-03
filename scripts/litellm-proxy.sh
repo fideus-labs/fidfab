@@ -109,7 +109,7 @@ cmd_test() {
   [[ -f "$dir/proxy.env" ]] || die "$dir/proxy.env missing"
   local master model status=0
   master="$(env_value LITELLM_MASTER_KEY)"
-  for model in gemini-3.8-flash gemini-4-carbon; do
+  for model in gemini-3.8-flash gemini-4-neon; do
     local reply
     if reply="$(curl -fsS "http://127.0.0.1:$port/v1/chat/completions" \
         -H "Authorization: Bearer $master" -H "Content-Type: application/json" \

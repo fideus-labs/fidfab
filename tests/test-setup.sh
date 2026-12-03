@@ -73,46 +73,236 @@ n="$(awk '/^\[llm\.providers\.litellm\.models\./ { m = $0 }
           m != "" && /^protocol_options = \{ reasoning_effort_levels = true \}/ { p[m] = 1 }
           END { for (k in c) if (k in p) n++; print n + 0 }' "$tmp/home/.fabro/settings.toml")"
 if [[ "$n" == 2 ]]; then echo "ok   litellm step declares reasoning effort on both Gemini models"; else echo "FAIL litellm step: $n models declare reasoning effort"; fail=1; fi
+# A settings.toml from before Neon has a Carbon row, quoted or as Fabro rewrites it: the step renames it.
+mkdir -p "$tmp/carbonhome/.fabro"
+sed -e 's/models\."vertex-gemini-4-neon"/models.vertex-gemini-4-carbon/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/carbonhome/.fabro/settings.toml"
+# The user's own row and other providers' Carbon stay, their api_model and display_name included.
+printf '\n%s\n%s\n\n%s\n%s\n%s\n\n%s\n%s\n' '[llm.providers.litellm.models."vertex-gemini-4-carbon-eu"]' \
+  'api_model = "gemini-4-carbon-eu"' '[llm.providers.gemini.models."gemini-4-carbon"]' 'display_name = "Gemini 4 Carbon"' \
+  'api_model = "gemini-4-carbon"' '[llm.providers.other.models.vertex-gemini-4-carbon]' 'api_model = "gemini-4-carbon"' \
+  | tee -a "$tmp/home/.fabro/settings.toml" >> "$tmp/carbonhome/.fabro/settings.toml"
+cp "$tmp/carbonhome/.fabro/settings.toml" "$tmp/carbon.before"; echo mine > "$tmp/carbonhome/.fabro/settings.toml.bak"
+out="$(HOME="$tmp/carbonhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml") <(grep -v '^$' "$tmp/carbonhome/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* && "$out" != *'lacks'* ]]; then
+  echo "ok   litellm step renames a Carbon row to Neon"
+else echo "FAIL litellm step left a Carbon row: $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbonhome/.fabro/settings.toml" || true; fail=1; fi
+# The file before goes under a name of the step's own: settings.toml.bak is what people call their copy.
+if cmp -s "$tmp/carbon.before" "$tmp/carbonhome/.fabro/settings.toml.before-neon" &&
+   [[ "$(cat "$tmp/carbonhome/.fabro/settings.toml.bak")" == mine && "$out" == *'(the file before: '*'/settings.toml.before-neon)'* ]]; then
+  echo "ok   litellm step keeps the file before the rename, and leaves the user's settings.toml.bak"
+else echo "FAIL litellm step: no settings.toml.before-neon, or the user's settings.toml.bak overwritten: $out"; fail=1; fi
+# The quoted table name, as the step itself wrote it, is renamed too.
+mkdir -p "$tmp/carbonq/.fabro"
+sed -e 's/models\."vertex-gemini-4-neon"/models."vertex-gemini-4-carbon"/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/carbonq/.fabro/settings.toml"
+out="$(HOME="$tmp/carbonq" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml") <(grep -v '^$' "$tmp/carbonq/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* ]]; then
+  echo "ok   litellm step renames a quoted Carbon row to Neon"
+else echo "FAIL litellm step left a quoted Carbon row: $out"; fail=1; fi
+# A default_model of the litellm provider set to Carbon by hand follows the row, either quoting of
+# its key and value, its comment untouched; another provider's default_model stays.
+other=$'[llm.providers.other]\ndefault_model = "vertex-gemini-4-carbon"'
+for form in 'default_model = "ID"' "'default_model' = 'ID'  # was \"vertex-gemini-4-carbon\""; do
+  { sed -e 's/models\."vertex-gemini-4-neon"/models."vertex-gemini-4-carbon"/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+      -e "s/^default_model = .*/${form//ID/vertex-gemini-4-carbon}/" "$tmp/home/.fabro/settings.toml"; printf '%s\n' "$other"; } \
+    > "$tmp/carbonq/.fabro/settings.toml"
+  out="$(HOME="$tmp/carbonq" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  if diff <({ sed "s/^default_model = .*/${form//ID/vertex-gemini-4-neon}/" "$tmp/home/.fabro/settings.toml"; printf '%s\n' "$other"; } | grep -v '^$') \
+          <(grep -v '^$' "$tmp/carbonq/.fabro/settings.toml") >/dev/null &&
+     [[ "$out" == *'renamed vertex-gemini-4-carbon'* ]]; then
+    echo "ok   litellm step points the provider's default_model at Neon ($form)"
+  else echo "FAIL litellm step left default_model on Carbon ($form): $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbonq/.fabro/settings.toml" || true; fail=1; fi
+done
+# Another provider's Carbon row alone is no LiteLLM row from before Neon: nothing is renamed.
+mkdir -p "$tmp/otherhome/.fabro"
+printf '%s\n%s\n' '[llm.providers.other.models.vertex-gemini-4-carbon]' 'api_model = "gemini-4-carbon"' \
+  | tee "$tmp/other.before" > "$tmp/otherhome/.fabro/settings.toml"
+out="$(HOME="$tmp/otherhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if [[ "$(head -2 "$tmp/otherhome/.fabro/settings.toml")" == "$(cat "$tmp/other.before")" && "$out" != *'renamed'* ]]; then
+  echo "ok   litellm step leaves another provider's Carbon row alone"
+else echo "FAIL litellm step renamed another provider's Carbon row: $out"; fail=1; fi
+# A quoted row name that goes on with a dot is one key, a row of the user's own: beside a Carbon
+# row it stays as it is and is not taken for Neon, and alone it starts no rename.
+mkdir -p "$tmp/dothome/.fabro"
+for mine in vertex-gemini-4-carbon.1 vertex-gemini-4-neon.1; do
+  row="[llm.providers.litellm.models.\"$mine\"]"$'\napi_model = "gemini-4-carbon"\ndisplay_name = "Gemini 4 Carbon pinned"'
+  { sed -e 's/models\."vertex-gemini-4-neon"/models."vertex-gemini-4-carbon"/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+      "$tmp/home/.fabro/settings.toml"; printf '%s\n' "$row"; } > "$tmp/dothome/.fabro/settings.toml"
+  out="$(HOME="$tmp/dothome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml"; printf '%s\n' "$row") <(grep -v '^$' "$tmp/dothome/.fabro/settings.toml") >/dev/null &&
+     [[ "$out" == *'renamed vertex-gemini-4-carbon'* ]]; then
+    echo "ok   litellm step renames a Carbon row beside a row \"$mine\", which stays"
+  else echo "FAIL litellm step beside a row \"$mine\": $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/dothome/.fabro/settings.toml" || true; fail=1; fi
+  printf '%s\n' "$row" | tee "$tmp/dot.before" > "$tmp/dothome/.fabro/settings.toml"
+  out="$(HOME="$tmp/dothome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  if [[ "$(head -3 "$tmp/dothome/.fabro/settings.toml")" == "$(cat "$tmp/dot.before")" && "$out" != *'renamed'* ]]; then
+    echo "ok   litellm step leaves a row \"$mine\" alone"
+  else echo "FAIL litellm step renamed a row \"$mine\": $out"; fail=1; fi
+done
+# A file that already has the Neon row keeps a Carbon row of its own: renaming would duplicate the table.
+mkdir -p "$tmp/bothhome/.fabro"
+{ cat "$tmp/home/.fabro/settings.toml"; printf '\n[llm.providers.litellm.models."vertex-gemini-4-carbon"]\napi_model = "gemini-4-carbon"\n'; } \
+  > "$tmp/bothhome/.fabro/settings.toml"
+cp "$tmp/bothhome/.fabro/settings.toml" "$tmp/both.before"
+out="$(HOME="$tmp/bothhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if cmp -s "$tmp/both.before" "$tmp/bothhome/.fabro/settings.toml" && [[ "$out" != *'renamed'* ]]; then
+  echo "ok   litellm step leaves a Carbon row beside an existing Neon row"
+else echo "FAIL litellm step renamed Carbon although Neon was there: $out"; fail=1; fi
+# Single quotes are TOML too: a Neon row under 'name' counts as there, and a Carbon row under
+# 'name' is renamed, its single-quoted api_model with it.
+sed 's/models\."vertex-gemini-4-neon"/models.'\''vertex-gemini-4-neon'\''/' "$tmp/both.before" > "$tmp/bothhome/.fabro/settings.toml"
+cp "$tmp/bothhome/.fabro/settings.toml" "$tmp/both1.before"
+out="$(HOME="$tmp/bothhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if cmp -s "$tmp/both1.before" "$tmp/bothhome/.fabro/settings.toml" && [[ "$out" != *'renamed'* ]]; then
+  echo "ok   litellm step leaves a Carbon row beside a single-quoted Neon row"
+else echo "FAIL litellm step renamed Carbon although a single-quoted Neon was there: $out"; fail=1; fi
+# A Neon defined with dotted keys or an inline table counts as there too: a [table] header for it
+# beside them would be invalid TOML, so the Carbon row stays and the step says so.
+carbon=$'[llm.providers.litellm.models."vertex-gemini-4-carbon"]\napi_model = "gemini-4-carbon"'
+for neon in 'models.vertex-gemini-4-neon.api_model = "gemini-4-neon"' \
+    $'\n[llm.providers.litellm.models]\nvertex-gemini-4-neon.api_model = "gemini-4-neon"' \
+    $'\n[llm.providers.litellm.models]\n"vertex-gemini-4-neon" = { api_model = "gemini-4-neon" }'; do
+  printf '[llm.providers.litellm]\n%s\n\n%s\n' "$neon" "$carbon" | tee "$tmp/both2.before" > "$tmp/bothhome/.fabro/settings.toml"
+  out="$(HOME="$tmp/bothhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  if cmp -s "$tmp/both2.before" "$tmp/bothhome/.fabro/settings.toml" &&
+     [[ "$out" != *'renamed vertex'* && "$out" == *'WARNING: '*'the Carbon row is not renamed'* ]]; then
+    echo "ok   litellm step leaves a Carbon row beside a Neon of ${neon##*$'\n'}"
+  else echo "FAIL litellm step renamed Carbon beside a Neon of ${neon##*$'\n'}: $out"; fail=1; fi
+done
+mkdir -p "$tmp/carbons/.fabro"
+sed -e "s/models\.\"vertex-gemini-4-neon\"/models.'vertex-gemini-4-carbon'/; s/\"gemini-4-neon\"/'gemini-4-carbon'/; s/Gemini 4 Neon/Gemini 4 Carbon/" \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/carbons/.fabro/settings.toml"
+out="$(HOME="$tmp/carbons" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml" | sed "s/\"gemini-4-neon\"/'gemini-4-neon'/") \
+        <(grep -v '^$' "$tmp/carbons/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* ]]; then
+  echo "ok   litellm step renames a single-quoted Carbon row to Neon"
+else echo "FAIL litellm step left a single-quoted Carbon row: $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbons/.fabro/settings.toml" || true; fail=1; fi
+# TOML allows quoted keys: "api_model" and 'display_name' of a Carbon row are renamed too, quotes kept.
+sed -e 's/models\."vertex-gemini-4-neon"/models."vertex-gemini-4-carbon"/; s/^api_model = "gemini-4-neon"/"api_model" = "gemini-4-carbon"/' \
+  -e "s/^display_name = \"Gemini 4 Neon/'display_name' = \"Gemini 4 Carbon/" \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/carbons/.fabro/settings.toml"
+out="$(HOME="$tmp/carbons" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml" | sed -e 's/^api_model = "gemini-4-neon"/"api_model" = "gemini-4-neon"/' \
+          -e "s/^display_name = \"Gemini 4 Neon/'display_name' = \"Gemini 4 Neon/") \
+        <(grep -v '^$' "$tmp/carbons/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* ]]; then
+  echo "ok   litellm step renames a Carbon row with quoted keys to Neon"
+else echo "FAIL litellm step left a Carbon row with quoted keys: $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbons/.fabro/settings.toml" || true; fail=1; fi
+# A rename that fails (disk full, an I/O error) names the backup to restore from and stops the step.
+mkdir -p "$tmp/failawk/bin"
+printf '#!/usr/bin/env bash\n[[ "$*" == *"carbon="* ]] && exit 2\nexec %q "$@"\n' "$(command -v awk)" > "$tmp/failawk/bin/awk"
+chmod +x "$tmp/failawk/bin/awk"
+cp "$tmp/carbon.before" "$tmp/carbons/.fabro/settings.toml"
+out="$(PATH="$tmp/failawk/bin:$PATH" HOME="$tmp/carbons" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null)" && rc=0 || rc=$?
+if [[ $rc -ne 0 && "$out" == *'restore '*'/settings.toml from '*'/settings.toml.before-neon'* && "$out" != *'renamed vertex-gemini-4-carbon'* ]] &&
+   cmp -s "$tmp/carbon.before" "$tmp/carbons/.fabro/settings.toml.before-neon"; then
+  echo "ok   litellm step names the backup when the Carbon rename fails"
+else echo "FAIL litellm step did not name the backup after a failed rename (rc $rc): $out"; fail=1; fi
+# TOML allows blanks around the dots of a table name: such a Neon row is there too, and such a
+# Carbon row is renamed.
+sed 's/models\."vertex-gemini-4-neon"/models . "vertex-gemini-4-neon"/' "$tmp/both.before" > "$tmp/bothhome/.fabro/settings.toml"
+cp "$tmp/bothhome/.fabro/settings.toml" "$tmp/both2.before"
+out="$(HOME="$tmp/bothhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if cmp -s "$tmp/both2.before" "$tmp/bothhome/.fabro/settings.toml" && [[ "$out" != *'renamed'* && "$out" != *'lacks'* ]]; then
+  echo "ok   litellm step leaves a Carbon row beside a Neon row with blanks around its dots"
+else echo "FAIL litellm step renamed Carbon although a Neon row with blanks was there: $out"; fail=1; fi
+sed -e 's/models\."vertex-gemini-4-neon"/models  .  "vertex-gemini-4-carbon"/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+  "$tmp/home/.fabro/settings.toml" > "$tmp/carbons/.fabro/settings.toml"
+out="$(HOME="$tmp/carbons" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if diff <(grep -v '^$' "$tmp/home/.fabro/settings.toml") <(grep -v '^$' "$tmp/carbons/.fabro/settings.toml") >/dev/null &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* ]]; then
+  echo "ok   litellm step renames a Carbon row with blanks around its dots to Neon"
+else echo "FAIL litellm step left a Carbon row with blanks around its dots: $out"; diff "$tmp/home/.fabro/settings.toml" "$tmp/carbons/.fabro/settings.toml" || true; fail=1; fi
 # A block written before the reasoning_effort keys existed is left alone, but the step says so.
 mkdir -p "$tmp/oldhome/.fabro"
 grep -vF 'protocol_options = ' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
 n="$(grep -cF 'protocol_options = ' "$tmp/oldhome/.fabro/settings.toml" || true)"
 if [[ "$out" == *'models."vertex-gemini-3.8-flash"] lacks protocol_options.reasoning_effort_levels = true'* &&
-      "$out" == *'models."vertex-gemini-4-carbon"] lacks protocol_options.reasoning_effort_levels = true'* &&
+      "$out" == *'models."vertex-gemini-4-neon"] lacks protocol_options.reasoning_effort_levels = true'* &&
       "$out" != *"lacks capabilities.reasoning_effort"* && "$n" == 0 ]]; then
   echo "ok   litellm step warns about an existing block without reasoning effort"
 else echo "FAIL litellm step: no warning for an old block (or block rewritten: $n): $out"; fail=1; fi
 # Only one model updated by hand: the other is still reported, for both keys.
-awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-carbon"\]/ { carbon = 1 }
-     carbon && /^capabilities = / { print "capabilities = { text = true, tools = true }"; next }
-     carbon && /^protocol_options = / { next }
+awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+     neon && /^capabilities = / { print "capabilities = { text = true, tools = true }"; next }
+     neon && /^protocol_options = / { next }
      { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
-if [[ "$out" == *'models."vertex-gemini-4-carbon"] lacks capabilities.reasoning_effort'* &&
-      "$out" == *'models."vertex-gemini-4-carbon"] lacks protocol_options.reasoning_effort_levels = true'* &&
+if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
+      "$out" == *'models."vertex-gemini-4-neon"] lacks protocol_options.reasoning_effort_levels = true'* &&
       "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
   echo "ok   litellm step checks each Gemini model section"
 else echo "FAIL litellm step: partly updated block not reported per model: $out"; fail=1; fi
 # Sub-table and dotted forms count; an effort table without medium does not.
-awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-carbon"\]/ { carbon = 1 }
-     carbon && /^capabilities = / { next }
-     carbon && /^protocol_options = / { next }
+awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+     neon && /^capabilities = / { next }
+     neon && /^protocol_options = / { next }
      { print }
-     END { print "[llm.providers.litellm.models.\"vertex-gemini-4-carbon\".capabilities]"
+     END { print "[llm.providers.litellm.models.\"vertex-gemini-4-neon\".capabilities]"
            print "text = true"
            print "reasoning_effort = { low = true, high = true }   # no medium"
-           print "[llm.providers.litellm.models.\"vertex-gemini-4-carbon\".protocol_options]"
+           print "[llm.providers.litellm.models.\"vertex-gemini-4-neon\".protocol_options]"
            print "reasoning_effort_levels = true"
            print "[llm.providers.litellm.models.\"vertex-gemini-3.8-flash\".capabilities.reasoning_effort]"
            print "medium = true" }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 sed -i '/^\[llm\.providers\.litellm\.models\."vertex-gemini-3\.8-flash"\]/,/^$/{/^capabilities = /d}' "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
-if [[ "$out" == *'models."vertex-gemini-4-carbon"] lacks capabilities.reasoning_effort'* &&
-      "$out" != *'models."vertex-gemini-4-carbon"] lacks protocol_options'* &&
+if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
+      "$out" != *'models."vertex-gemini-4-neon"] lacks protocol_options'* &&
       "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
   echo "ok   litellm step reads sub-table forms and requires medium"
 else echo "FAIL litellm step: sub-table forms or missing medium misread: $out"; fail=1; fi
+# The workflows ask Neon for high too (the review that stands in for Codex): a row without it is reported.
+awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+     neon && /^capabilities = / { print "capabilities = { text = true, reasoning_effort = { low = true, medium = true } }"; next }
+     { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
+out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort.high = true'* &&
+      "$out" != *'lacks capabilities.reasoning_effort.medium'* && "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
+  echo "ok   litellm step requires high of Neon"
+else echo "FAIL litellm step: a Neon row without high not reported: $out"; fail=1; fi
+# xhigh is not high, in either inline form.
+for row in 'capabilities = { text = true, reasoning_effort = { low = true, medium = true, xhigh = true } }' \
+           'capabilities.reasoning_effort = { low = true, medium = true, xhigh = true }'; do
+  awk -v row="$row" '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+       neon && /^capabilities = / { print row; next }
+       { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
+  out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort.high = true'* &&
+        "$out" != *'lacks capabilities.reasoning_effort.medium'* ]]; then
+    echo "ok   litellm step does not take xhigh for high: ${row%% =*}"
+  else echo "FAIL litellm step: xhigh taken for high in '$row': $out"; fail=1; fi
+done
+# A complete Neon row whose table name has no quotes, as Fabro writes a bare key, is no warning.
+sed 's/models\."vertex-gemini-4-neon"/models.vertex-gemini-4-neon/' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
+out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if grep -q '^\[llm\.providers\.litellm\.models\.vertex-gemini-4-neon\]' "$tmp/oldhome/.fabro/settings.toml" && [[ "$out" != *WARNING*lacks* ]]; then
+  echo "ok   litellm step reads a Neon table name without quotes"
+else echo "FAIL litellm step warns about an unquoted Neon row: $out"; fail=1; fi
+# base_url is compared as a whole line, a comment after it aside: another path on the proxy's
+# port is not the one Fabro needs.
+for url in 'v1"  # the proxy' v1beta\" v1/\"; do
+  sed "s|localhost:4000/v1\"|localhost:4000/$url|" "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
+  out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  warned=no; [[ "$out" == *'lacks base_url = "http://localhost:4000/v1";'* ]] && warned=yes
+  if [[ "$warned" == "$([[ $url == v1\"* ]] && echo no || echo yes)" && "$out" != *"lacks ["* ]]; then
+    echo "ok   litellm step reads base_url .../$url: warned $warned"
+  else echo "FAIL litellm step misreads base_url .../$url: $out"; fail=1; fi
+done
+# CRLF line ends, as a file edited on Windows has: the Carbon row is renamed, its line ends kept,
+# and every check reads the row as current.
+sed -e 's/models\."vertex-gemini-4-neon"/models."vertex-gemini-4-carbon"/; s/"gemini-4-neon"/"gemini-4-carbon"/; s/Gemini 4 Neon/Gemini 4 Carbon/' \
+  -e 's/$/\r/' "$tmp/home/.fabro/settings.toml" > "$tmp/carbons/.fabro/settings.toml"
+out="$(HOME="$tmp/carbons" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+if cmp -s <(sed 's/$/\r/' "$tmp/home/.fabro/settings.toml") "$tmp/carbons/.fabro/settings.toml" &&
+   [[ "$out" == *'renamed vertex-gemini-4-carbon'* && "$out" != *WARNING* ]]; then
+  echo "ok   litellm step reads a settings.toml with CRLF line ends"
+else echo "FAIL litellm step misreads a settings.toml with CRLF line ends: $out"; fail=1; fi
 out="$(FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
 if [[ "$out" != *WARNING*lacks* ]]; then echo "ok   litellm step is quiet about a current block"
 else echo "FAIL litellm step warns about a current block: $out"; fail=1; fi

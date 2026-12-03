@@ -11,6 +11,12 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 checkpoint() { git commit -q --allow-empty -m "fabro($1): $2 (success)" -m "Fabro-Run: $1"; }
 fresh() { rm -rf .fidfab; : > .git/info/exclude; git checkout -q -B "fabro/run/$1" "$2"; }   # a fork's workspace
+# The script= of every node that names .fidfab/ (a skipped review, the steward's feedback, the preflight's
+# walls), unquoted: a fork may start at any of them.
+mapfile -t fidfab_scripts < <(awk 'match($0, /script="([^"\\]|\\.)*"/) {
+  s = substr($0, RSTART + 8, RLENGTH - 9); if (s ~ /\.fidfab\//) { gsub(/\\"/, "\"", s); print s } }' \
+  components/*.fabro .fabro/workflows/*/workflow.fabro)
+(( ${#fidfab_scripts[@]} >= 6 )) || fail "found only ${#fidfab_scripts[@]} script nodes that name .fidfab/"
 
 git init -q --bare "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/run" 2>/dev/null; cd "$tmp/run"
@@ -41,6 +47,15 @@ fidfab-diff --stat >/dev/null 2>&1 || true
 grep -qx 'FIDFAB_BASE_BRANCH=main' .fidfab/run.env || fail "run.env was not restored"
 grep -qxF '.fidfab/' .git/info/exclude || fail ".fidfab/ is not excluded in the fork"
 [[ -z "$(git status --porcelain)" ]] || fail "the restore left changes for git: $(git status --porcelain)"
+
+# A script node that writes .fidfab/ itself, or through a helper, restores it first as well: as a
+# fork's first stage it neither fails for want of the folder nor leaves its files for the checkpoint.
+for s in "${fidfab_scripts[@]}"; do
+  fresh 01FORK "$noted"
+  sh -c "$s" </dev/null >/dev/null 2>&1 || fail "a script node fails as a fork's first stage: $s"
+  grep -qx 'FIDFAB_BASE_BRANCH=main' .fidfab/run.env 2>/dev/null || fail "a script node wrote .fidfab/ before restoring it: $s"
+  [[ -z "$(git status --porcelain)" ]] || fail "a script node left changes for git as a fork's first stage: $s"
+done
 
 # The fork's stages run no hook: their checkpoints (a gate's, a script's) have no note, and an agent
 # may have committed and written to .fidfab/ meanwhile. The next helper restores the note before
