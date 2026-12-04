@@ -11,6 +11,10 @@ check rustc --version
 check cargo --version
 check cargo nextest --version
 check sccache --version
+check cargo llvm-cov --version
+check cargo deny --version
+check cargo audit --version
+check wasm-pack --version
 check bash -c '[ "$RUSTC_WRAPPER" = sccache ] && [ "$SCCACHE_CACHE_SIZE" = 25G ]'
 # The build of the Rust tools is not in the image (3.2 GB of release build, 735 MB of
 # registry): the Dockerfile builds them in a target dir of their own and removes it with the
