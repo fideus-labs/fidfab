@@ -260,7 +260,7 @@ toml_key() {
   sed 's/#.*//' "$SETTINGS" 2>/dev/null | grep -qE -- "(^|[.{,])[[:space:]]*(\"$m\"|'$m'|$m)[[:space:]]*[.=]"
 }
 
-# litellm_model_has <model> <capabilities.reasoning_effort.LEVEL = true|protocol_options.reasoning_effort_levels = true>
+# litellm_model_has <model> <capabilities.reasoning = true|capabilities.reasoning_effort.LEVEL = true|protocol_options.reasoning_effort_levels = true>
 # True when that key is set for [llm.providers.litellm.models."<model>"] of $SETTINGS, in
 # inline-table, dotted or sub-table form (comments ignored), the table name written as
 # litellm_header reads it: Fabro writes a bare key such as vertex-gemini-4-neon without quotes.
@@ -279,14 +279,20 @@ litellm_model_has() {
     }
     !in_s || line !~ /=/ { next }
     {
-      # <prefix><key>=<value> with all whitespace removed, e.g. capabilities.reasoning_effort={low=true,...}
-      s = prefix line; gsub(/[[:space:]]/, "", s)
+      # <prefix><key>=<value> with all whitespace and quotes removed, so a "quoted" or 'quoted' key
+      # reads as a bare one, e.g. capabilities.reasoning_effort={low=true,...}; a quoted value is
+      # marked first (="true" becomes =@true), since the string "true" is not the boolean.
+      s = prefix line; gsub(/[[:space:]]/, "", s); gsub(/=["\047]/, "=@", s); gsub(/["\047]/, "", s)
     }
     # The level begins its key: high is not found in xhigh.
     level != "" &&
       (s ~ ("^capabilities=\\{.*reasoning_effort=\\{([^}]*,)?" level "=true") ||
        s ~ ("^capabilities\\.reasoning_effort=\\{([^}]*,)?" level "=true") ||
        s ~ ("^capabilities\\.reasoning_effort\\." level "=true")) { found = 1 }
+    # After { or a comma: reasoning_effort = { ... } is not reasoning = true.
+    key == "capabilities.reasoning = true" &&
+      (s ~ /^capabilities=\{(.*,)?reasoning=true/ ||
+       s ~ /^capabilities\.reasoning=true/) { found = 1 }
     key == "protocol_options.reasoning_effort_levels = true" &&
       (s ~ /^protocol_options=\{.*reasoning_effort_levels=true/ ||
        s ~ /^protocol_options\.reasoning_effort_levels=true/) { found = 1 }
@@ -349,8 +355,8 @@ step_litellm() {
 # docker/litellm/config.yaml. The workflows select vertex-gemini-3.8-flash in
 # their workflow.toml [run.model]; the preflight and the review that stands in for
 # Codex pin vertex-gemini-4-neon. ACP stages (Claude Code, Codex) ignore both.
-# The reasoning_effort capability lets the workflows request their effort level (medium, high);
-# Fabro only sends reasoning_effort to a model whose catalog row declares it.
+# The reasoning capabilities let the workflows request their effort level (medium, high):
+# Fabro refuses a request that names an effort of a model whose row does not declare reasoning.
 [llm.providers.litellm]
 base_url = "http://localhost:$port/v1"
 default_model = "vertex-gemini-3.8-flash"
@@ -374,7 +380,7 @@ EOF
   # An existing block is left alone (it may hold the user's own settings), so say what it lacks.
   # shortcut: whole-file line match, so the same line in another provider's table hides the
   # warning; parse the TOML if settings.toml gains a second localhost provider.
-  local want model wants
+  local want model wants why
   for want in "base_url = \"http://localhost:$port/v1\"" \
     '[llm.providers.litellm.models."vertex-gemini-3.8-flash"]' \
     '[llm.providers.litellm.models."vertex-gemini-4-neon"]'; do
@@ -383,15 +389,19 @@ EOF
     grep -qxF -- "${want//[\" ]/}" <(sed -e 's/#.*//' -e "s/[\"'[:space:]]//g" "$SETTINGS") \
       || note "WARNING: $SETTINGS lacks $want; edit [llm.providers.litellm] to match docs/vertex-ai-litellm.md section 7"
   done
-  # Fabro sends reasoning_effort only to a model whose own row declares both keys and the level,
-  # so check each Gemini section rather than the whole file, for each level the workflows request
-  # of it: medium of both, high of Neon (the review that stands in for Codex, large's critique).
+  # Fabro refuses a request that names an effort of a model whose own row does not declare
+  # reasoning, and the node fails (a run on 2026-12-03, Fabro 0.423). So check each Gemini section
+  # rather than the whole file, for reasoning, the protocol option and each level the workflows
+  # request of it: medium of both, high of Neon (the review that stands in for Codex, large's critique).
   for model in vertex-gemini-3.8-flash vertex-gemini-4-neon; do
-    wants=('capabilities.reasoning_effort.medium = true' 'protocol_options.reasoning_effort_levels = true')
+    wants=('capabilities.reasoning = true' 'capabilities.reasoning_effort.medium = true' 'protocol_options.reasoning_effort_levels = true')
     [[ $model == vertex-gemini-4-neon ]] && wants+=('capabilities.reasoning_effort.high = true')
     for want in "${wants[@]}"; do
-      litellm_model_has "$model" "$want" \
-        || note "WARNING: $SETTINGS [llm.providers.litellm.models.\"$model\"] lacks $want; edit it to match docs/vertex-ai-litellm.md section 7"
+      litellm_model_has "$model" "$want" && continue
+      why=""
+      [[ $want == 'capabilities.reasoning = true' ]] \
+        && why=", so every node that requests an effort of it fails (\"does not support reasoning\")"
+      note "WARNING: $SETTINGS [llm.providers.litellm.models.\"$model\"] lacks $want$why; edit it to match docs/vertex-ai-litellm.md section 7"
     done
   done
   if grep -q '^\[run\.model\]' "$SETTINGS" 2>/dev/null; then

@@ -274,14 +274,20 @@ Model selection in the workflows:
 - Gemini runs at `medium` reasoning effort, and at `high` where Neon reviews in place of Codex:
   `[run.model.controls] reasoning_effort` in each `workflow.toml` for the default,
   `reasoning_effort` on a native node.
-  Fabro requests an effort level only from a model whose catalog row declares it, which is what
-  `reasoning_effort` in `capabilities` and `protocol_options` above are for. `setup.sh` leaves an
-  existing `[llm.providers.litellm]` block alone, so add those two keys by hand to a
-  `settings.toml` written before they existed (the step warns for each Gemini model row that lacks
-  either key, or a level the workflows request of it: `medium`, and `high` of Neon).
-- Not yet confirmed on a live server: `fabro validate` accepts any `reasoning_effort` value on a
-  node, and Fabro drops the effort without an error if the catalog keys are wrong, so the
-  offline tests cannot show that the level reaches Gemini. To confirm, run a workflow with the
+  Fabro refuses a request that names an effort of a model whose catalog row does not declare
+  `reasoning` in `capabilities`: nothing reaches the proxy, and the node fails with
+  `model litellm/vertex-gemini-4-neon does not support reasoning` (the preflight's
+  `Gemini Neon answers?` in every run; a run on 2026-12-03, Fabro 0.423). That is what
+  `reasoning` and `reasoning_effort` in `capabilities`, and `protocol_options`, are for above.
+  `setup.sh` leaves an existing `[llm.providers.litellm]` block alone, so give both Gemini rows
+  of a `settings.toml` written before those keys existed the `capabilities` and
+  `protocol_options` lines above by hand, and restart the server (the step warns for each Gemini
+  model row that lacks `reasoning`, `protocol_options.reasoning_effort_levels`, or a level the
+  workflows request of it: `medium`, and `high` of Neon).
+- Not yet confirmed on a live server: that the level reaches Gemini. `fabro validate` accepts
+  any `reasoning_effort` value on a node without reading the catalog, and a preflight that
+  passes only shows that Fabro did not refuse the request, so neither the offline tests nor a
+  run show it. To confirm, run a workflow with the
   proxy's request logging turned up (LiteLLM debug logging, followed with
   `scripts/litellm-proxy.sh logs`) and check that the preflight's Neon request carries
   `reasoning_effort: "medium"`. Debug logging records whole request bodies, that is the
