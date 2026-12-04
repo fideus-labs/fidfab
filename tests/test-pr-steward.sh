@@ -5,7 +5,7 @@
 # threads, pushes first, and does not repeat posted replies when a retry follows a failure;
 # its preview flags a push that fails a dry run, without running the pre-push hook.
 # fidfab-pr-wait ends the steward's wait on a pull request event, three hours at most, and sleeps
-# an hour where the event stream is not to be had.
+# an hour where the event stream is not to be had. The wait node reads the status after it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD" bin="$PWD/docker/rootfs/usr/local/bin"
@@ -258,9 +258,24 @@ done
 # The node's own script sleeps in an image without the helper, and its timeout (Fabro's default
 # ends a script node after 10 minutes) leaves the helper its three hours. A failed steward is
 # tried again after an hour, not after the next event.
-node="$(sed -n 's/.*script="\(if command -v fidfab-pr-wait[^"]*\)".*/\1/p' "$root/components/pr-steward.fabro")"
-check "the wait node runs the helper"               grep -qF "$review" <(env PATH="$tmp/nosleep:$PATH" EVENTS="$review" sh -c "$node" 2>&1)
-rm -f "$FIX/slept"; env -i FIX="$FIX" PATH="$tmp/nosleep" /bin/sh -c "$node"
+# The node reads the status itself and routes on it. Fabro pushes a checkpoint commit to the
+# pull request's branch after every stage: a status stage after the wait read a head that had
+# moved seconds before, no checks and mergeability unknown, and sent the steward to work each time.
+g="$root/components/pr-steward.fabro"
+node="$(sed -n 's/.*script="\(if command -v fidfab-pr-wait[^"]*\)".*/\1/p' "$g")"
+node="${node//'{{ inputs.steward_gate }}'/false}"   # as Fabro renders the input
+env PATH="$tmp/nosleep:$PATH" EVENTS="$review" sh -c "$node" > "$w" 2>&1
+check "the wait node runs the helper"               grep -qF "$review" "$w"
+check "... then reads the status, gate input and all" test "$(label < "$w")" = work
+check "... as a routing node"                       grep -q 'output_schema="routing"' <(grep -A2 '^ *wait *\[' "$g")
+# Label for label the status stage's own edges: pending leads back to the wait from both.
+edges() { sed -n "s/^ *$1 *-> *\([a-z]*\) *\[label=\"\([^\"]*\)\"\].*/\2 \1/p" "$g" | sort; }
+check "... to where the status stage leads"         test -n "$(edges wait)" -a "$(edges wait)" = "$(edges status)"
+check "no status stage follows a wait that succeeded" not grep -q '^ *wait *-> *status *$' "$g"
+# The helper exits 0 whatever happened: the stage fails, for its failure edge, with the status.
+check "a status that cannot be read fails the node" not quiet env PATH="$tmp/nosleep:$PATH" GH_FAIL_PR=1 sh -c "$node"
+# Its PATH has no status helper either: only the sleep is looked at.
+rm -f "$FIX/slept"; env -i FIX="$FIX" PATH="$tmp/nosleep" /bin/sh -c "$node" 2>/dev/null || true
 check "an image without the helper sleeps the hour" test "$(cat "$FIX/slept")" = 3600
 minutes="$(sed -n 's/^ *wait *\[.*timeout="\([0-9]*\)m".*/\1/p' "$root/components/pr-steward.fabro")"
 check "the wait node outlasts the helper's three hours" test "$((${minutes:-0} * 60))" -gt "$(sed -n 's/^listen=\([0-9]*\).*/\1/p' "$bin/fidfab-pr-wait")"

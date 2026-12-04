@@ -209,6 +209,13 @@ a Docker sandbox image and tests. Keep the following in mind.
   history must force-push it, and the nodes after it still add their checkpoints. Each
   `workflow.toml` takes those off again with a blocking `run_complete` hook
   (`fidfab-history-tree trim`).
+- The run branch is the pull request's branch, so the checkpoint of a script node moves the
+  PR's head before the next node starts (`hooks.rs` of Fabro 0.423 pushes with the commit). A
+  node that reads the PR then finds no checks yet and `mergeable: UNKNOWN`, which
+  `fidfab-pr-status` routes to `work`. The steward's wait node therefore runs
+  `fidfab-pr-status` itself, after `fidfab-pr-wait`, and routes on it: with a status node
+  after the wait the steward was sent to work on nothing, hour after hour (run of 2026-12-04:
+  eight rounds, each `UNKNOWN` with `total=0`, on a green PR).
 - `[[run.hooks]]` in `workflow.toml` reach the run, and command hooks run in the sandbox, in
   `/workspace`, with a stage's git credentials (probe runs on 2026-11-25, Fabro 0.423).
   `stage_complete` fires after the node's checkpoint is pushed; `run_complete`, then
