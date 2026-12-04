@@ -33,15 +33,22 @@ components.
    new run tries Codex again. The Codex, Claude and CodeRabbit reviews run again while a pass
    still changed the code, five passes at most ([The review loop](#the-review-loop)).
    Any other failed stage
-   ends the run unless its component routes the failure (the steward tries again after the hour, a
+   ends the run unless its component routes the failure (the steward tries again after an hour, a
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
    decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and
    `.fidfab/` as it was then ([Forks](#forks)).
 4. opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites the title and
    body from the actual diff and task context.
 5. A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
-   waits an hour and repeats until the PR is quiet and green. By default you screen each round
-   of review comments before an agent reads them and approve the replies before they are posted
+   waits and repeats until the PR is quiet and green. The wait (`fidfab-pr-wait`) ends when a
+   review is submitted, the PR gets a merge conflict, or a check suite completes and a check
+   has failed or none is left pending, and after three hours at the latest, which is when a
+   change without an event (a reviewer resolving a thread, a commit status) is seen. It
+   listens with `gh event listen`, GitHub's event streams, a preview: with a `gh` before 2.105,
+   an account or token not enabled for them, a host other than `github.com`, or a stream that
+   stays down for an hour, the wait is an hour, as it is after a steward stage that failed. By
+   default you screen each round of review comments before an agent reads them and approve the
+   replies before they are posted
    ([Review comments are untrusted](#review-comments-are-untrusted)).
 6. When the steward leaves the PR green and quiet, opus rewrites the branch's commits (Fabro's
    per-stage checkpoints and the fixes made along the way) into logically related commits with

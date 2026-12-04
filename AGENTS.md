@@ -59,7 +59,8 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
-  `fidfab-pr-reply` or `quote.jq`.
+  `fidfab-pr-reply`, `fidfab-pr-wait`, `quote.jq`, `checks.jq`, the wait or backoff node of
+  `pr-steward.fabro` or a workflow graph's `stall_timeout`.
 - `tests/test-review-wrappers.sh` must pass after any change to `fidfab-codex-acp`,
   `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
 - `tests/test-fork-state.sh` must pass after any change to `fidfab-state`, to a helper that
@@ -89,6 +90,33 @@ a Docker sandbox image and tests. Keep the following in mind.
   graph-level `on_failure="exit"` reaches imported nodes too (imports are merged at parse time;
   checked with a probe run on 2026-11-23), and an explicit `condition="outcome=failed"` edge
   still wins: a stage meant to go on after a failure needs one.
+- Fabro ends a script node after 10 minutes unless the node sets `timeout`, and the node then
+  fails with class `timeout` ("Script timed out after <n>ms"); an insulator wait has no such
+  deadline (petri's command step at the revision Fabro 0.423 pins, read on 2026-12-03). The
+  steward's wait is a script node, `fidfab-pr-wait`, so it sets a `timeout` above the three
+  hours the helper listens and has an `outcome=failed` edge to the status check.
+- A run that emits no event for the graph's `stall_timeout` is cancelled, a quiet script node
+  included; a command's output is such an event, a pending human question parks the clock
+  (petri's watchdog and Fabro's `stall.rs` test, same revision). `fidfab-pr-wait` prints a line
+  every half hour for that, and `tests/test-pr-steward.sh` holds that interval under every
+  workflow's `stall_timeout`.
+- `gh event listen` (gh 2.105, a preview on `github.com`) exits 8 at its `--timeout` and 1 when
+  it cannot subscribe, and reports nothing from before it attached: `fidfab-pr-wait` keeps one
+  `--follow` listener for its whole wait and reads the checks after each check suite event
+  (probe runs on 2026-12-03, gh 2.106.0). A subscription belongs to the account, which may
+  hold a limited number, and expires after 24 hours.
+- `gh event listen` tries again after a server or network error, creating the subscription or
+  attaching the stream, until its `--timeout`, and then exits 8 like a stream that had no
+  event (`listen.go` of gh 2.106.0, read on 2026-12-03). Its status messages on stderr tell the
+  two apart: `Listening for events.` each time the stream is attached, `…, retrying: …` while
+  it is not. `fidfab-pr-wait` reads them with the events and ends the wait when the stream has
+  been down for an hour; the messages are not documented, so a gh that words them otherwise
+  gets the hour, not the three (probe with the real gh, same day).
+- `gh pr checks` lists only the latest run of a check (same name, workflow and event), while
+  `gh pr view --json statusCheckRollup` has every entry, a cancelled run beside its rerun
+  included (`aggregate.go` and `export_pr.go` of gh 2.106.0, read on 2026-12-03).
+  `fidfab-pr-status` and `fidfab-pr-wait` both count the rollup, with `checks.jq`: a wait that
+  counted otherwise would go on where the status check has work for the steward.
 - Fabro authenticates an ACP agent whose `initialize` lists `authMethods`, and only with an
   `api-key` method. codex-acp always lists one, so `fidfab-codex-acp` empties the list when
   `auth.json` exists (a ChatGPT login, or an API key in it); Claude's adapter lists none.

@@ -40,8 +40,9 @@
   secrets live in the Fabro vault, and nothing secret is baked into the image.
 - 🛡️ **Untrusted review comments** -- by default you screen each round of pull request review
   comments before an agent reads them, and approve the replies before they are posted.
-- 🚦 **PR stewardship** -- an hourly loop addresses review threads, rebases on conflicts and
-  fixes failing CI until the pull request is quiet and green.
+- 🚦 **PR stewardship** -- a loop addresses review threads, rebases on conflicts and fixes
+  failing CI until the pull request is quiet and green, woken by pull request events where
+  GitHub offers them and hourly where not.
 - 🧹 **Logical commit history** -- the per-stage checkpoints are rewritten into logically
   related commits with meaningful messages, without changing the code.
 - 🧱 **Reusable components** -- each stage is a Fabro subgraph you can import into your own
@@ -122,7 +123,8 @@ reached the same way, reviews in place of Codex when Codex is down.
 4. **Ship** -- opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites
    the title and body from the actual diff and task context.
 5. **Steward** -- a loop (opus) addresses review threads, rebases on conflicts, fixes failing
-   CI, then waits an hour and repeats until the PR is quiet and green.
+   CI, then waits for the next pull request event, three hours at most (an hour where GitHub's
+   event streams are not available), and repeats until the PR is quiet and green.
 6. **Tidy** -- opus rewrites the branch's commits into logically related ones, without
    changing the code, and force-pushes the pull request branch.
 
@@ -212,7 +214,7 @@ docker/
   build.sh               local build with optional baked-in target repository
   config/                Claude Code and Codex settings baked into the image
   rootfs/usr/local/bin/  fidfab-* helpers used by the workflows
-  rootfs/usr/local/lib/fidfab/  jq library: quote.jq renders untrusted text inert
+  rootfs/usr/local/lib/fidfab/  jq library: quote.jq renders untrusted text inert, checks.jq counts a PR's failed and pending checks
   litellm/config.yaml    LiteLLM proxy model list (Gemini on Vertex AI)
 scripts/
   setup.sh               host setup (Fabro, git author, LiteLLM provider, Brave, agents, environment, doctor, GitHub App)
