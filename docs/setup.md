@@ -149,6 +149,10 @@ With a repository URL, the build clones it to `/opt/fidfab/repo`, pre-builds its
 Cargo dependencies (a Rust repository is built through sccache, so its cache is warm), and
 `fidfab-bootstrap` reuses those caches in every run. Nothing secret is baked into the image.
 
+The Rust tools are compiled from source in a target dir the build removes, with the Cargo
+registry they were built from: `/opt/fidfab/cache/target`, the target dir every run shares,
+holds only what the warm build and the runs compile.
+
 Private repositories can be given as SSH URLs. `build.sh` then forwards your ssh-agent to the
 clone step only (`docker build --ssh default`), so `ssh-add` your GitHub key first; the key never
 reaches an image layer. GitHub's host keys, for `github.com` and the port-443 endpoint

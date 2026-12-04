@@ -11,7 +11,21 @@ check rustc --version
 check cargo --version
 check cargo nextest --version
 check sccache --version
+check cargo llvm-cov --version
+check cargo deny --version
+check cargo audit --version
+check wasm-pack --version
 check bash -c '[ "$RUSTC_WRAPPER" = sccache ] && [ "$SCCACHE_CACHE_SIZE" = 25G ]'
+# The build of the Rust tools is not in the image (3.2 GB of release build, 735 MB of
+# registry): the Dockerfile builds them in a target dir of their own, removes it with the
+# registry, and fails if the target dir the sandboxes share exists after the install. A
+# generic image compiles nothing later, so that dir and the registry are still empty; a
+# baked-in repository's warm build fills both with its own crates, the tools' among them
+# when it is one of them or depends on one, so such an image has only the build's check.
+check bash -c '[ "$CARGO_TARGET_DIR" = "$FIDFAB_CACHE/target" ]'
+if [ ! -d "${FIDFAB_REPO:-/opt/fidfab/repo}/.git" ]; then
+  check bash -c '[ -z "$(find "$CARGO_TARGET_DIR" "$CARGO_HOME/registry" -mindepth 1 -print -quit 2>/dev/null)" ]'
+fi
 check node --version
 check vp --version
 check uv --version
