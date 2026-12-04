@@ -68,7 +68,7 @@ this sandbox's image (built before the change), and run the repository checks in
 | Error | Attempt | Resolution |
 |-------|---------|------------|
 | `tests/validate-workflows.sh` exits 1: "fabro not installed" | 1 | Not from this change, which touches no `.fabro` or `workflow.toml`: the sandbox has no `fabro` binary, and the task forbids installing tools over the network. The three tests the script runs before `fabro validate` passed (pipeline order, review loop, logical commits). |
-| First image check was `[ ! -e "$CARGO_TARGET_DIR/release" ]` | 1 | Replaced before it was committed: a baked-in repository whose warm-up builds release code (an install script that runs `wasm-pack build`) would fail it on a correct image. The check now looks for the tools by name. |
+| First image check was `[ ! -e "$CARGO_TARGET_DIR/release" ]` | 1 | Replaced before it was committed: a baked-in repository whose warm-up builds release code (an install script that runs `wasm-pack build`) would fail it on a correct image. The check then looked for the tools by name; the decision on the install's closing `test` above says what replaced it. |
 
 ## Notes on the acceptance criteria
 

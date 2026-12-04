@@ -36,3 +36,7 @@
   Against fixture dirs, it passes with neither dir or both empty and fails with anything in
   either. An image with a baked-in repository that depends on `sccache` passes. Against this
   sandbox's dirs read as generic, it fails.
+- 2026-12-04: Claude review (two nits): `docs/vscode.md` names the stale volume by the change
+  and by what it holds (a `release/` dir with `cargo-nextest.d` and the like), not by a build
+  date, since an image built later from a checkout without the change has the same 3.2 GB.
+  `task_plan.md` no longer calls the name check the current one.
