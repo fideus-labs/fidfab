@@ -16,6 +16,7 @@
 # In gated runs the thread text is listed only when the label is review (a human screens it).
 #
 #   done     no unresolved threads, no merge conflicts, every check concluded successfully
+#            (a head without any check is looked at again until it is a minute old, see below)
 #   review   threads await a reply and FIDFAB_STEWARD_GATE is not "false": a human screens
 #            them before any agent reads them
 #   work     threads await a reply (ungated), merge conflicts, or failed checks
@@ -31,7 +32,9 @@ rm -f "$out/pr-status.md" "$out/pr-threads.json" "$out/pr-head"
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 err="$(mktemp)"; trap 'rm -f "$err"' EXIT
-if ! pr_json="$(gh pr view "$branch" --json number,url,mergeable,statusCheckRollup,headRefOid 2>"$err")"; then
+# Sets pr_json, or ends the stage: without a pull request (no-pr) or with gh's error.
+read_pr() {
+  pr_json="$(gh pr view "$branch" --json number,url,mergeable,statusCheckRollup,headRefOid 2>"$err")" && return
   # Only gh's own "not found" means there is no PR. Any other error (an expired token, one that
   # cannot read checks) fails the stage rather than ending the steward as if the PR were gone.
   if ! grep -qF 'no pull requests found for branch' "$err"; then
@@ -42,7 +45,28 @@ if ! pr_json="$(gh pr view "$branch" --json number,url,mergeable,statusCheckRoll
   echo "No open pull request for branch $branch"
   echo '{"preferred_next_label":"no-pr","context_updates":{"pr_status":"no-pr","pr_open":false}}'
   exit 0
-fi
+}
+# Seconds since the pull request's head was committed. A commit this checkout does not have was
+# not pushed from here moments ago: it counts as old.
+head_age() {
+  local at
+  at="$(git show -s --format=%ct "$(jq -r '.headRefOid // empty' <<<"$pr_json")^{commit}" 2>/dev/null)" || at=0
+  echo $(( $(date +%s) - at ))
+}
+read_pr
+# Fabro pushes a checkpoint commit to this branch after every stage, so the head may have moved
+# moments ago: CI has registered no check for it yet, and a pull request without checks reads
+# as done. Look again until a check is reported or the head is a minute old, and for a minute
+# at most: a head dated ahead of this clock would keep the stage looking until its timeout.
+# shortcut: CI that reports its first check later than that is taken for a repository without
+# CI; raise grace if a steward ends before slow CI has registered.
+grace=60
+looks=$((grace / 10))
+while (( looks-- > 0 )) && [[ "$(jq '[.statusCheckRollup[]?] | length' <<<"$pr_json")" == 0 ]] && (( $(head_age) < grace )); do
+  echo "fidfab-pr-status: no checks yet for a head pushed moments ago, looking again" >&2
+  sleep 10
+  read_pr
+done
 
 number="$(jq -r .number <<<"$pr_json")"
 url="$(jq -r .url <<<"$pr_json")"

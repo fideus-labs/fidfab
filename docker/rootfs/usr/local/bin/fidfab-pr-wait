@@ -6,8 +6,8 @@
 #
 # Listens to the pull request's events (gh event listen) and returns when a review is
 # submitted, when the PR gets a merge conflict, or when a check suite completes and a check has
-# failed or none is left pending. The status stage that follows reads the pull request; an
-# event only ends the wait.
+# failed or none is left pending. fidfab-pr-status, which the wait stage runs next, reads the
+# pull request; an event only ends the wait.
 # Event streams are a preview: with a gh that lacks them (before 2.105), an account or a token
 # not enabled for them, or a host other than github.com, this is the hour's sleep it replaced.
 # So it is where gh cannot attach the stream, which it tries again after a server or network
@@ -17,6 +17,10 @@
 # shortcut: an event between the status check and the listener's start is not reported, and
 # neither is a change that has no event (a thread resolved, a commit status): both are found
 # when the three hours end; start the listener before the status check if they matter.
+# shortcut: a check suite that leaves every check green ends the wait even when the status stays
+# pending for another reason (a thread that waits for its reviewer). The stage's checkpoint then
+# starts CI again, and that run's green suite ends the next wait within minutes: where event
+# streams are on, ask fidfab-pr-status at each event and listen on while it says pending.
 set -uo pipefail
 listen=10800   # seconds; the timeout of the wait node in pr-steward.fabro must stay above it
 nap=3600       # seconds to wait without events: the hour the steward slept before them

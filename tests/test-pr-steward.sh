@@ -4,8 +4,9 @@
 # routes gated runs to the human screen. fidfab-pr-reply posts only replies to screened
 # threads, pushes first, and does not repeat posted replies when a retry follows a failure;
 # its preview flags a push that fails a dry run, without running the pre-push hook.
+# It looks again while a head pushed moments ago has no checks, which would read as done.
 # fidfab-pr-wait ends the steward's wait on a pull request event, three hours at most, and sleeps
-# an hour where the event stream is not to be had.
+# an hour where the event stream is not to be had. The wait node reads the status after it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD" bin="$PWD/docker/rootfs/usr/local/bin"
@@ -30,6 +31,9 @@ case "$*" in
   "pr view"*)
     [[ -z "${GH_NO_PR:-}" ]] || { echo 'no pull requests found for branch "feature"' >&2; exit 1; }
     [[ -z "${GH_FAIL_PR:-}" ]] || { echo 'GraphQL: Resource not accessible by personal access token' >&2; exit 1; }
+    # $PR_LATER, if set, for each read after the first since the test removed $FIX/views.
+    echo view >> "$FIX/views"
+    if [[ -n "${PR_LATER:-}" ]] && (( $(wc -l < "$FIX/views") > 1 )); then exec cat "$PR_LATER"; fi
     cat "${PR:-$FIX/pr.json}" ;;
   "repo view"*) echo o/r ;;
   *resolveReviewThread*) echo "resolve $t" >> "$FIX/calls" ;;
@@ -157,6 +161,37 @@ check "... with gh's error, not as no-pr"           grep -qF 'Resource not acces
 check "a failed thread query fails the stage"       not quiet env GH_FAIL_THREADS=1 fidfab-pr-status
 check "... and leaves no listing behind"            test ! -e .fidfab/reviews/pr-status.md
 
+# A head pushed moments ago (Fabro pushes a checkpoint after every stage) has no checks until CI
+# registers them, and no checks at all read as done: the status looks again. sleep is stubbed:
+# a helper that slept leaves the seconds in $FIX/slept. Here the clock is too ($FIX/now, which
+# that sleep moves on), so no result depends on how fast the machine is. The heads are commits
+# of a given age that this checkout has; the fixtures' own head it has not, which counts as old.
+mkdir "$tmp/nosleep" "$tmp/clock"
+printf '#!/bin/sh\necho "$1" > "$FIX/slept"\n' > "$tmp/nosleep/sleep"
+printf '#!/bin/sh\ncat "$FIX/now"\n' > "$tmp/clock/date"
+printf '#!/bin/sh\necho "$1" > "$FIX/slept"; echo $(( $(cat "$FIX/now") + $1 )) > "$FIX/now"\n' > "$tmp/clock/sleep"
+chmod +x "$tmp/nosleep/sleep" "$tmp/clock"/*
+no_checks() {  # <age of the head, seconds> [VAR=value...]: the label for a pull request without checks
+  local age="$1" now=2000000000; shift
+  jq --arg h "$(GIT_COMMITTER_DATE="@$((now - age)) +0000" git commit-tree -m head 'HEAD^{tree}')" \
+    '.headRefOid = $h | .statusCheckRollup = []' "$FIX/pr.json" > "$FIX/no-checks.json"
+  rm -f "$FIX"/{slept,views}; echo "$now" > "$FIX/now"
+  env PATH="$tmp/clock:$PATH" PR="$FIX/no-checks.json" THREADS="$FIX/resolved.json" "$@" fidfab-pr-status 2>/dev/null | label
+}
+looks() { wc -l < "$FIX/views"; }   # how often the pull request was read
+check "no checks on a head just pushed: not done"   test "$(no_checks 0 PR_LATER="$FIX/checks-pending.json")" = pending
+check "... after looking again"                     test "$(looks)" = 2
+check "no checks on a head an hour old: done"       test "$(no_checks 3600)" = "done"
+check "... at once"                                 test "$(looks)" = 1 -a ! -e "$FIX/slept"
+check "no checks on a head 55 seconds old: done"    test "$(no_checks 55)" = "done"
+check "... once it is a minute old"                 test "$(looks)" = 2 -a "$(cat "$FIX/slept")" = 10
+check "a head dated ahead of the clock: done too"   test "$(no_checks -900)" = "done"
+check "... after a minute of looking, no longer"    test "$(looks)" = 7
+check "a second look that fails fails the stage"    not quiet no_checks 0 PR_LATER="$FIX/none"
+jq '.statusCheckRollup = []' "$FIX/pr.json" > "$FIX/elsewhere.json"; rm -f "$FIX"/{slept,views}
+check "no checks on a head pushed from elsewhere: done" test "$(PATH="$tmp/clock:$PATH" PR="$FIX/elsewhere.json" THREADS="$FIX/resolved.json" fidfab-pr-status | label)" = "done"
+check "... at once: its age is not known here"      test "$(looks)" = 1
+
 fidfab-pr-status > /dev/null
 check "the reply check file holds no comment text"  not grep -q -e 'Please handle' -e SECRET-INJECTION .fidfab/reviews/pr-threads.json
 echo change > file.txt && git add file.txt && git commit -q -m "Handle None"
@@ -205,8 +240,6 @@ check "posted replies carry the steward marker"     test "$(grep -c '^<!-- fidfa
 check "the replies file is removed"                 test ! -e "$r"
 
 # fidfab-pr-wait, with sleep stubbed too: a wait that slept leaves the seconds in $FIX/slept.
-mkdir "$tmp/nosleep"
-printf '#!/bin/sh\necho "$1" > "$FIX/slept"\n' > "$tmp/nosleep/sleep"; chmod +x "$tmp/nosleep/sleep"
 pr_wait() { rm -f "$FIX"/{slept,checks,listen}; env PATH="$tmp/nosleep:$PATH" "$@" fidfab-pr-wait 2>&1; }
 review=com.github.pull_request.review.submitted.v1 suite=com.github.pull_request.check_suite.status.changed.v1
 w="$tmp/wait"
@@ -258,9 +291,24 @@ done
 # The node's own script sleeps in an image without the helper, and its timeout (Fabro's default
 # ends a script node after 10 minutes) leaves the helper its three hours. A failed steward is
 # tried again after an hour, not after the next event.
-node="$(sed -n 's/.*script="\(if command -v fidfab-pr-wait[^"]*\)".*/\1/p' "$root/components/pr-steward.fabro")"
-check "the wait node runs the helper"               grep -qF "$review" <(env PATH="$tmp/nosleep:$PATH" EVENTS="$review" sh -c "$node" 2>&1)
-rm -f "$FIX/slept"; env -i FIX="$FIX" PATH="$tmp/nosleep" /bin/sh -c "$node"
+# The node reads the status itself and routes on it. Fabro pushes a checkpoint commit to the
+# pull request's branch after every stage, which starts CI again: a status stage after the wait
+# reads a head that moved seconds before and never finds its checks complete.
+g="$root/components/pr-steward.fabro"
+node="$(sed -n 's/.*script="\(if command -v fidfab-pr-wait[^"]*\)".*/\1/p' "$g")"
+node="${node//'{{ inputs.steward_gate }}'/false}"   # as Fabro renders the input
+env PATH="$tmp/nosleep:$PATH" EVENTS="$review" sh -c "$node" > "$w" 2>&1
+check "the wait node runs the helper"               grep -qF "$review" "$w"
+check "... then reads the status, gate input and all" test "$(label < "$w")" = work
+check "... as a routing node"                       grep -q 'output_schema="routing"' <(grep -A2 '^ *wait *\[' "$g")
+# Label for label the status stage's own edges: pending leads back to the wait from both.
+edges() { sed -n "s/^ *$1 *-> *\([a-z]*\) *\[label=\"\([^\"]*\)\"\].*/\2 \1/p" "$g" | sort; }
+check "... to where the status stage leads"         test -n "$(edges wait)" -a "$(edges wait)" = "$(edges status)"
+check "no status stage follows a wait that succeeded" not grep -q '^ *wait *-> *status *$' "$g"
+# The helper exits 0 whatever happened: the stage fails, for its failure edge, with the status.
+check "a status that cannot be read fails the node" not quiet env PATH="$tmp/nosleep:$PATH" GH_FAIL_PR=1 sh -c "$node"
+# Its PATH has no status helper either: only the sleep is looked at.
+rm -f "$FIX/slept"; env -i FIX="$FIX" PATH="$tmp/nosleep" /bin/sh -c "$node" 2>/dev/null || true
 check "an image without the helper sleeps the hour" test "$(cat "$FIX/slept")" = 3600
 minutes="$(sed -n 's/^ *wait *\[.*timeout="\([0-9]*\)m".*/\1/p' "$root/components/pr-steward.fabro")"
 check "the wait node outlasts the helper's three hours" test "$((${minutes:-0} * 60))" -gt "$(sed -n 's/^listen=\([0-9]*\).*/\1/p' "$bin/fidfab-pr-wait")"
