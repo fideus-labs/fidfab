@@ -31,6 +31,31 @@ check vp --version
 check uv --version
 check serena --version
 check ccc version
+# The image is built for one target (docker/build.sh --nvidia or --cpu). nvidia has a torch
+# built for CUDA under cocoindex-code and asks the NVIDIA container runtime for the host's
+# GPUs. Under that runtime a GPU is in the container because the image asked, and that torch
+# must reach it, which one built for a newer CUDA than the driver supports does not; the
+# runtime has then set the variable to "void" (toolkit 1.20.2) for this test, the container's
+# own process, but not for a process exec'd into it, as a Fabro stage is, which keeps "all":
+# nvidia-smi, not the variable, says whether a GPU arrived. test-image.sh takes the
+# runtime where the host has it and a GPU, and says so (FIDFAB_EXPECT_GPU), so that a GPU that
+# did not arrive fails the check and does not skip it. cpu has the CPU-only torch and asks for
+# no GPU.
+ccc_python="$(uv tool dir)/cocoindex-code/bin/python"
+if [ "${FIDFAB_TARGET:-}" = nvidia ]; then
+  check "$ccc_python" -c 'import sys, torch; sys.exit(torch.version.cuda is None)'
+  if [ -n "${FIDFAB_EXPECT_GPU:-}" ] || nvidia-smi -L >/dev/null 2>&1; then
+    check "$ccc_python" -c 'import sys, torch; sys.exit(not torch.cuda.is_available())'
+  else
+    check test "${NVIDIA_VISIBLE_DEVICES:-}" = all
+  fi
+else
+  check test "${FIDFAB_TARGET:-}" = cpu
+  check "$ccc_python" -c 'import sys, torch; sys.exit(torch.version.cuda is not None)'
+  check test -z "${NVIDIA_VISIBLE_DEVICES:-}"
+fi
+# fidfab-doctor says which target the image is.
+check bash -c 'fidfab-doctor | grep -qx "target  *${FIDFAB_TARGET:?}"'
 check gh --version
 check docker --version
 check docker buildx version

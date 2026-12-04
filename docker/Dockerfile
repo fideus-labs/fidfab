@@ -13,7 +13,12 @@
 # Build with ./docker/build.sh (see docs/setup.md step 4).
 
 ARG UBUNTU_VERSION=26.04
-FROM ubuntu:${UBUNTU_VERSION}
+# The hardware the image is for, nvidia or cpu: it names the stage that installs
+# cocoindex-code (see there). docker/build.sh passes it. It is declared here because a FROM
+# reads it, and that keeps it out of every step's environment: a changed value rebuilds
+# nothing above those stages.
+ARG FIDFAB_TARGET=cpu
+FROM ubuntu:${UBUNTU_VERSION} AS base
 
 # Build arguments are declared just above the step that uses them: every RUN
 # after an ARG sees it in its environment, so declaring one earlier would make
@@ -170,10 +175,73 @@ RUN curl -fsSL https://cli.coderabbit.ai/install.sh | sh \
 # starts them. Serena is registered with Claude Code at user scope
 # (~/.claude.json) and cocoindex-code (`ccc`) with Codex (~/.codex/config.toml).
 RUN uv tool install -p 3.13 serena-agent \
-    && uv tool install 'cocoindex-code[full]' \
     && ln -sf /root/.local/bin/serena /usr/local/bin/serena \
-    && ln -sf /root/.local/bin/ccc /usr/local/bin/ccc \
     && serena init
+
+# cocoindex-code[full] embeds with a local model on torch, and torch is where the targets
+# differ. Each target is a stage on the layers above; a build runs the one FIDFAB_TARGET
+# names, and FIDFAB_TARGET in the image says which it was.
+# Each stage, the last one too, repeats SHELL: a stage inherits it with the image config, but
+# hadolint reads it per stage and lints a RUN of a stage without one as /bin/sh (DL4006 on a
+# pipe, SC3054 on a bash array), which fails CI's lint.
+#
+# cpu: torch from PyTorch's CPU-only index, for a host without an NVIDIA GPU.
+FROM base AS target-cpu
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV FIDFAB_TARGET=cpu
+RUN uv tool install --torch-backend cpu 'cocoindex-code[full]' \
+    && ln -sf /root/.local/bin/ccc /usr/local/bin/ccc
+
+# nvidia: torch with the CUDA libraries it runs on a GPU with. PyPI's torch is built for the
+# newest CUDA, which wants a newer driver than many hosts have (2.15.0 is built for CUDA 13.2
+# and found no GPU on driver 550), so the step takes the newest build the host's driver
+# supports, for NVIDIA_DRIVER_VERSION, which docker/build.sh reads from nvidia-smi (a changed
+# driver reruns the step). uv's table of drivers and CUDA builds chooses it: uv pip compile
+# takes the driver from UV_CUDA_DRIVER_VERSION and resolves torch, whose +cuNNN names the
+# backend uv tool install then gets. uv tool install with --torch-backend auto would read the
+# driver itself, from /sys/module/nvidia/version, and a builder has none where the driver is
+# not in its kernel (WSL2, Docker Desktop, a remote builder): it took the CPU-only torch
+# there (uv 0.13.12 hands UV_CUDA_DRIVER_VERSION to its pip commands only). For a driver
+# older than every CUDA build uv knows (418.39) torch resolves to +cpu, and the step fails,
+# naming the cause, rather than build an nvidia image whose torch finds no GPU. Without
+# NVIDIA_DRIVER_VERSION it is PyPI's torch (nvidia 3.0 GB, torch 1.1 GB, triton 1.0 GB);
+# the build for driver 550, CUDA 12.9, is larger (4.4 GB, 1.7 GB, 0.7 GB), against 1.5 GB
+# for all of cocoindex-code in the cpu image. The step checks the torch it installed as well.
+# The NVIDIA_ variables ask the NVIDIA container runtime for the host's GPUs. Fabro's Docker
+# provider requests no devices, so a sandbox has them where that runtime is Docker's default
+# (docs/setup.md step 4); every other runtime ignores the variables.
+# tests/test-build.sh runs this stage's RUN step on the host, with stubs for uv and ln and a
+# PATH that has nothing else but bash and sed: a new command in it needs a stub there.
+FROM base AS target-nvidia
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV FIDFAB_TARGET=nvidia \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+ARG NVIDIA_DRIVER_VERSION=""
+RUN backend=() \
+    && if [ -n "${NVIDIA_DRIVER_VERSION}" ]; then \
+        torch="$(echo torch | UV_CUDA_DRIVER_VERSION="${NVIDIA_DRIVER_VERSION}" \
+            uv pip compile -q --no-header --no-annotate --torch-backend auto - | sed -n 's/^torch==//p')" \
+        && case "${torch}" in \
+            *+cu[0-9]*) backend=(--torch-backend "${torch##*+}") ;; \
+            *) echo "error: uv has no torch built for CUDA for driver ${NVIDIA_DRIVER_VERSION} (nvidia-smi on the host); it resolves torch ${torch:-to nothing}. Build with --cpu, or upgrade the driver." >&2; \
+               exit 1 ;; \
+        esac; \
+    fi \
+    && uv tool install "${backend[@]}" 'cocoindex-code[full]' \
+    && ln -sf /root/.local/bin/ccc /usr/local/bin/ccc \
+    && if ! "$(uv tool dir)/cocoindex-code/bin/python" -c 'import sys, torch; sys.exit(torch.version.cuda is None)'; then \
+        echo "error: the nvidia stage installed the CPU-only torch (backend: ${backend[*]:-none, so the torch on PyPI, as build.sh passed no driver}). Build with --cpu, or on a host where nvidia-smi reports the driver." >&2; \
+        exit 1; \
+    fi
+
+# FIDFAB_TARGET must be nvidia or cpu, as build.sh passes: any other value names no stage, and
+# Docker reads target-<value> as an image to pull.
+# hadolint does not see that the name is one of the stages above (DL3006 wants a tag on an
+# image). SHELL is repeated for hadolint, as in the target stages above.
+# hadolint ignore=DL3006
+FROM target-${FIDFAB_TARGET}
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # MCP servers can be slow to start on first use inside a fresh sandbox.
 ENV MCP_TIMEOUT=60000
 
