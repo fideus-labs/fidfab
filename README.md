@@ -189,7 +189,7 @@ git clone https://github.com/fideus-labs/fidfab.git
 cd fidfab
 scripts/litellm-proxy.sh init PROJECT_ID   # then put the service-account key where it says
 scripts/litellm-proxy.sh start             # Gemini on Vertex AI through a local LiteLLM proxy
-docker/build.sh                            # the sandbox image
+docker/build.sh                            # the sandbox image, for the host's NVIDIA GPU where it has one
 scripts/setup.sh                           # every host step, interactive
 tests/test-image.sh                        # tools, coderabbit, claude-acp, codex-acp
 ```
@@ -240,7 +240,7 @@ docs/
 | ------- | ----------- |
 | `scripts/setup.sh [step]` | Host setup: Fabro, git author, LiteLLM provider, Brave, agents, environment, doctor, GitHub App |
 | `scripts/litellm-proxy.sh <command>` | `init`, `start`, `stop`, `status` or `test` the local LiteLLM proxy for Vertex AI |
-| `docker/build.sh [REPO BRANCH]` | Build the sandbox image, optionally with a baked-in clone and warm caches |
+| `docker/build.sh [--nvidia\|--cpu] [REPO BRANCH]` | Build the sandbox image for the host's NVIDIA GPU or for the CPU (by default, whichever the host has), optionally with a baked-in clone and warm caches |
 | `tests/test-image.sh` | Run the image tests in `docker run`, passing credentials through |
 | `tests/validate-workflows.sh` | `fabro validate` on every workflow, and the offline order, review loop and history checks |
 | `scripts/sync-components.sh` | Vendor `components/` into the workflow directories, the review loop beside each graph (`--check` compares the copies) |

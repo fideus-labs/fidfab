@@ -33,6 +33,7 @@ report="$(
   ver "coderabbit"        coderabbit --version
   ver "serena"            serena --version
   ver "cocoindex (ccc)"   ccc version
+  printf '%-22s %s\n' "target" "${FIDFAB_TARGET:-unknown}"
   ver "gh"                gh --version
   ver "uv"                uv --version
   ver "docker cli"        docker --version
