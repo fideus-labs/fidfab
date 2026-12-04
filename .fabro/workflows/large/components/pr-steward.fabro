@@ -9,15 +9,14 @@
 // The wait is fidfab-pr-wait, which sleeps an hour where GitHub's event streams
 // are not available; an image without the helper sleeps it here. The wait stage
 // then reads the PR status itself and routes as the status stage does: Fabro
-// pushes a checkpoint commit to the pull request's branch after every stage, so
-// a status stage after the wait would read a head that moved seconds before,
-// with no checks yet and its mergeability unknown, and send the steward to work
-// on nothing, wait after wait. Its timeout is explicit and above the helper's
-// three hours: Fabro ends a script node after 10 minutes otherwise. The helper
-// prints a line every half hour, since a stage quiet for the graph's
-// stall_timeout gets the run cancelled. A wait that fails goes on to the status
-// stage. After a failed steward nothing on the pull request is waited for, so
-// that retry keeps its plain hour (backoff).
+// pushes a checkpoint commit to the pull request's branch after every stage,
+// which starts CI again, so a status stage after the wait would read a head
+// that moved seconds before and never find its checks complete. Its timeout is
+// explicit and above the helper's three hours: Fabro ends a script node after 10
+// minutes otherwise. The helper prints a line every half hour, since a stage
+// quiet for the graph's stall_timeout gets the run cancelled. A wait that fails
+// goes on to the status stage. After a failed steward nothing on the pull
+// request is waited for, so that retry keeps its plain hour (backoff).
 //
 // Review comments are untrusted input (anyone can comment on a public PR), so by
 // default a human sees each unresolved thread with its author, quoted inert,

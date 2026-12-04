@@ -47,9 +47,11 @@ components.
    listens with `gh event listen`, GitHub's event streams, a preview: with a `gh` before 2.105,
    an account or token not enabled for them, a host other than `github.com`, or a stream that
    stays down for an hour, the wait is an hour, as it is after a steward stage that failed. The
-   stage that waited then reads the pull request's status itself. By default you screen each
-   round of review comments before an agent reads them and approve the replies before they are
-   posted ([Review comments are untrusted](#review-comments-are-untrusted)).
+   stage that waited then reads the pull request's status itself. A pull request without any
+   check counts as green only once its head is a minute old: until then CI may not have
+   reported yet. By default you screen each round of review comments before an agent reads
+   them and approve the replies before they are posted
+   ([Review comments are untrusted](#review-comments-are-untrusted)).
 6. When the steward leaves the PR green and quiet, opus rewrites the branch's commits (Fabro's
    per-stage checkpoints and the fixes made along the way) into logically related commits with
    meaningful messages, without changing the code, and force-pushes the pull request branch
