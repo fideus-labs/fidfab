@@ -12,6 +12,14 @@ check cargo --version
 check cargo nextest --version
 check sccache --version
 check bash -c '[ "$RUSTC_WRAPPER" = sccache ] && [ "$SCCACHE_CACHE_SIZE" = 25G ]'
+# The build of the Rust tools is not in the image (3.2 GB of release build, 735 MB of
+# registry): the Dockerfile builds them in a target dir of their own and removes it with the
+# registry. Nothing in the target dir the sandboxes share or in the registry has a tool's
+# name; three levels reach the package dirs of both target dir layouts and the unpacked sources.
+check bash -c '[ "$CARGO_TARGET_DIR" = "$FIDFAB_CACHE/target" ]'
+for t in cargo-nextest cargo-llvm-cov cargo-deny cargo-audit wasm-pack sccache; do
+  check bash -c '[ -z "$(find "$CARGO_TARGET_DIR" "$CARGO_HOME/registry" -maxdepth 3 -name "$0*" 2>/dev/null)" ]' "$t"
+done
 check node --version
 check vp --version
 check uv --version
