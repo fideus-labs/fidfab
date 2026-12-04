@@ -10,7 +10,9 @@
 # event only ends the wait.
 # Event streams are a preview: with a gh that lacks them (before 2.105), an account or a token
 # not enabled for them, or a host other than github.com, this is the hour's sleep it replaced.
-# A stream that fails later ends the wait at once if the hour has passed.
+# So it is where gh cannot attach the stream, which it tries again after a server or network
+# error until its timeout: the wait ends when the stream has been down for an hour.
+# A stream that gh gives up on later ends the wait at once if the hour has passed.
 # Exits 0 in every case: the steward goes on to its status check either way.
 # shortcut: an event between the status check and the listener's start is not reported, and
 # neither is a change that has no event (a thread resolved, a commit status): both are found
@@ -26,13 +28,30 @@ lib="$(dirname "$(readlink -f "$0")")/../lib/fidfab"
 # and its own deadline is hours away.
 url="$(timeout 60 gh pr view "$(git rev-parse --abbrev-ref HEAD)" --json url | jq -r .url)" || url=""
 if [[ -n "$url" ]]; then
-  # One listener for the whole wait: events between two listeners would be lost.
-  exec 3< <(exec gh event listen --follow --resource "$url" --event "$events" --timeout "$listen" --jq .type)
+  # One listener for the whole wait: events between two listeners would be lost. Its status
+  # messages (stderr) are read with its events: they say when the stream is attached and when
+  # gh tries again to attach it.
+  exec 3< <(exec gh event listen --follow --resource "$url" --event "$events" --timeout "$listen" --jq .type 2>&1)
   listener=$!
+  down=0   # when (in $SECONDS) the stream was found down, at first the start; empty while attached
   while true; do
+    # Looked at with each line and each half hour. Should gh word its messages otherwise, the
+    # wait ends after the hour or a lost stream goes unnoticed; events end it all the same.
+    if [[ -n "$down" ]] && (( SECONDS - down >= nap )); then
+      echo "fidfab-pr-wait: the event stream has been down for $(((SECONDS - down) / 60)) minutes"
+      kill "$listener" 2>/dev/null; break
+    fi
     rc=0; read -r -t "$beat" event <&3 || rc=$?
     if (( rc > 128 )); then echo "fidfab-pr-wait: listening, $((SECONDS / 60)) minutes so far"; continue; fi
     (( rc == 0 )) || break   # the listener ended
+    if [[ "$event" != com.github.* ]]; then
+      echo "gh: $event"
+      case "$event" in
+        "Listening for events"*) down="" ;;
+        *retrying:*) : "${down:=$SECONDS}" ;;
+      esac
+      continue
+    fi
     if [[ "$event" == *check_suite* ]]; then
       # Other checks still run and none has failed: the status check would only send the steward
       # back here. Read and counted as fidfab-pr-status does (checks.jq), not with gh pr checks,

@@ -40,10 +40,12 @@ case "$*" in
   *viewer*) [[ -z "${GH_NO_VIEWER:-}" ]] || exit 1; echo 'fabro-bot[bot]' ;;
   *reviewThreads*) [[ -z "${GH_FAIL_THREADS:-}" ]] || exit 1; cat "${THREADS:-$FIX/threads.json}"
     if [[ -n "${PAGE2:-}" && " $* " == *" --paginate "* ]]; then cat "$PAGE2"; fi ;;
-  # The listener is quiet for $GH_EVENT_DELAY seconds, prints $EVENTS, then hangs
+  # The listener prints gh's status messages to stderr ($GH_EVENT_STATUS; an attached stream
+  # unless set), is quiet for $GH_EVENT_DELAY seconds, prints $EVENTS, then hangs
   # ($GH_EVENT_HANG) or exits (8, gh's timeout, unless $GH_EVENT_RC).
   "event listen"*)
     echo "$*" > "$FIX/listen"; echo $$ > "$FIX/listener"
+    echo "${GH_EVENT_STATUS-Listening for events.}" >&2
     [[ -z "${GH_EVENT_DELAY:-}" ]] || timeout "$GH_EVENT_DELAY" tail -f /dev/null
     for e in ${EVENTS:-}; do echo "$e"; done
     [[ -z "${GH_EVENT_HANG:-}" ]] || exec tail -f /dev/null
@@ -237,7 +239,17 @@ mkdir "$tmp/quick"
 sed 's/^beat=[0-9]*/beat=1/; s/^nap=[0-9]*/nap=1/' "$bin/fidfab-pr-wait" > "$tmp/quick/fidfab-pr-wait"; chmod +x "$tmp/quick/fidfab-pr-wait"
 pr_wait PATH="$tmp/quick:$tmp/nosleep:$PATH" GH_EVENT_DELAY=3 GH_EVENT_RC=1 > "$w"
 check "a quiet listener leaves a line of output"    grep -qF 'fidfab-pr-wait: listening' "$w"
+check "... and is listened to past the hour"        not grep -qF 'has been down' "$w"
 check "a stream lost after the hour is not slept on" test ! -e "$FIX/slept"
+# gh tries again after a server or network error until its timeout (exit 8): a stream that never
+# attaches, or is lost and not attached again, ends the wait after the hour, not after three.
+pr_wait PATH="$tmp/quick:$tmp/nosleep:$PATH" GH_EVENT_DELAY=3 GH_EVENT_STATUS='Could not create the subscription, retrying: HTTP 503' > "$w"
+check "a stream that never attaches ends the wait"  grep -qF 'has been down' "$w"
+check "... stops the listener"                      not quiet kill -0 "$(cat "$FIX/listener")"
+check "... and is not slept on"                     test ! -e "$FIX/slept"
+check "... with gh's messages in the output"        grep -qxF 'gh: Could not create the subscription, retrying: HTTP 503' "$w"
+pr_wait PATH="$tmp/quick:$tmp/nosleep:$PATH" GH_EVENT_DELAY=3 GH_EVENT_STATUS=$'Listening for events.\nCould not attach the event stream, retrying: HTTP 503' > "$w"
+check "a stream lost for the hour ends the wait"    grep -qF 'has been down' "$w"
 beat="$(sed -n 's/^beat=\([0-9]*\).*/\1/p' "$bin/fidfab-pr-wait")"
 for g in "$root"/.fabro/workflows/*/workflow.fabro; do
   hours="$(sed -n 's/.*stall_timeout="\([0-9]*\)h".*/\1/p' "$g")"

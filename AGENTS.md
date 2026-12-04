@@ -105,6 +105,13 @@ a Docker sandbox image and tests. Keep the following in mind.
   `--follow` listener for its whole wait and reads the checks after each check suite event
   (probe runs on 2026-12-03, gh 2.106.0). A subscription belongs to the account, which may
   hold a limited number, and expires after 24 hours.
+- `gh event listen` tries again after a server or network error, creating the subscription or
+  attaching the stream, until its `--timeout`, and then exits 8 like a stream that had no
+  event (`listen.go` of gh 2.106.0, read on 2026-12-03). Its status messages on stderr tell the
+  two apart: `Listening for events.` each time the stream is attached, `…, retrying: …` while
+  it is not. `fidfab-pr-wait` reads them with the events and ends the wait when the stream has
+  been down for an hour; the messages are not documented, so a gh that words them otherwise
+  gets the hour, not the three (probe with the real gh, same day).
 - `gh pr checks` lists only the latest run of a check (same name, workflow and event), while
   `gh pr view --json statusCheckRollup` has every entry, a cancelled run beside its rerun
   included (`aggregate.go` and `export_pr.go` of gh 2.106.0, read on 2026-12-03).
