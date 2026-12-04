@@ -2,24 +2,30 @@
 # test-build.sh — host-side check that docker/build.sh passes the host's claude / codex
 # version to the build as a floor (">=<version>") unless the version is set by hand, and
 # that the Dockerfile quotes the specs that receive it, that PONYTAIL_REF reaches the build
-# when set, and that a host git URL rewrite reaches the build only when it is safe to. Stubs
-# docker, claude and codex.
+# when set, that a host git URL rewrite reaches the build only when it is safe to, and that
+# the target is the one asked for or else the one the host's NVIDIA driver calls for, and
+# that an nvidia build says whether Fabro's sandboxes get the GPUs. Stubs docker, claude,
+# codex and nvidia-smi.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
-# `docker build` logs its claude / codex version build args.
+# `docker build` logs its claude / codex version build args; `docker info` answers with
+# Docker's default runtime.
 cat > "$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
+if [[ "$1" == info ]]; then echo "${HOST_runtime:-runc}"; exit; fi
 printf '%s\n' "$@" | grep -E '^(CLAUDE_CODE|CODEX)_VERSION=' | tr '\n' ' ' > "$FIDFAB_TEST_LOG"
 printf '%s\n' "$@" > "$FIDFAB_TEST_LOG.all"
 STUB
 printf '#!/usr/bin/env bash\necho "${HOST_claude:?}"\n' > "$tmp/bin/claude"
 printf '#!/usr/bin/env bash\necho "${HOST_codex:?}"\n'  > "$tmp/bin/codex"
+# Without HOST_nvidia it fails as on a host without the driver, whatever this host has.
+printf '#!/usr/bin/env bash\necho "${HOST_nvidia:?}"\n' > "$tmp/bin/nvidia-smi"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" FIDFAB_TEST_LOG="$tmp/calls"
-unset CLAUDE_CODE_VERSION CODEX_VERSION PONYTAIL_REF
+unset CLAUDE_CODE_VERSION CODEX_VERSION PONYTAIL_REF HOST_nvidia HOST_runtime
 export HOST_claude="2.1.325 (Claude Code)" HOST_codex="codex-cli 0.154.0"
 
 fail=0
@@ -45,6 +51,40 @@ docker/build.sh >/dev/null
 ref_check "no PONYTAIL_REF -> the Dockerfile's pin" ""
 PONYTAIL_REF='DietrichGebert/ponytail#v5.3.3' docker/build.sh >/dev/null
 ref_check "PONYTAIL_REF -> passed to the build" "PONYTAIL_REF=DietrichGebert/ponytail#v5.3.3"
+
+# The target is --nvidia or --cpu, or else nvidia where nvidia-smi reports a driver. The
+# nvidia target takes the driver version along, for a torch that driver supports.
+target_check() { # name, expected target build args, build.sh arguments...
+  local name="$1" want="$2" got; shift 2
+  docker/build.sh "$@" >/dev/null
+  got="$(grep -E '^(FIDFAB_TARGET|NVIDIA_DRIVER_VERSION)=' "$FIDFAB_TEST_LOG.all" | tr '\n' ' ')"
+  if [[ "$got" == "$want" ]]; then echo "ok   $name"; else echo "FAIL $name: $got"; fail=1; fi
+}
+target_check "no NVIDIA driver -> cpu" "FIDFAB_TARGET=cpu "
+target_check "no NVIDIA driver, --nvidia -> nvidia with PyPI's torch" "FIDFAB_TARGET=nvidia " --nvidia
+HOST_nvidia="NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver." \
+  target_check "nvidia-smi fails on stdout -> cpu" "FIDFAB_TARGET=cpu "
+export HOST_nvidia=$'550.163.01\n550.163.01'
+target_check "NVIDIA driver, two GPUs -> nvidia for that driver" "FIDFAB_TARGET=nvidia NVIDIA_DRIVER_VERSION=550.163.01 "
+target_check "NVIDIA driver, --cpu -> cpu" "FIDFAB_TARGET=cpu " --cpu
+target_check "target after the repository arguments" "FIDFAB_TARGET=cpu " "" main fidfab:named --cpu
+if grep -qx fidfab:named "$FIDFAB_TEST_LOG.all"; then echo "ok   a target option is not a positional argument"; else echo "FAIL the image tag was lost: $(tr '\n' ' ' < "$FIDFAB_TEST_LOG.all")"; fail=1; fi
+: > "$FIDFAB_TEST_LOG.all"
+if docker/build.sh --gpu >/dev/null 2>&1 || [[ -s "$FIDFAB_TEST_LOG.all" ]]; then echo "FAIL an unknown option reached docker build"; fail=1; else echo "ok   an unknown option is refused"; fi
+unset HOST_nvidia
+
+# A sandbox has the GPUs only where the NVIDIA runtime is Docker's default, so an nvidia
+# build ends by saying whether it is, with the commands that make it so when it is not.
+note_check() { # name, text the output has, text it does not have, build.sh arguments...
+  local name="$1" has="$2" lacks="$3" out; shift 3
+  out="$(docker/build.sh "$@")"
+  if [[ "$out" == *"$has"* && "$out" != *"$lacks"* ]]; then echo "ok   $name"; else echo "FAIL $name: $out"; fail=1; fi
+}
+note_check "nvidia image, Docker's default runtime runc -> how to make nvidia the default" \
+  "sudo nvidia-ctk runtime configure --runtime=docker --set-as-default" "get this host's GPUs" --nvidia
+HOST_runtime=nvidia note_check "nvidia image, default runtime nvidia -> sandboxes get the GPUs" \
+  "get this host's GPUs" "sudo" --nvidia
+note_check "cpu image -> nothing about GPUs" "Built " "GPU" --cpu
 
 # A host insteadOf rewrite of the URL reaches the build only when the rewritten URL is plain
 # HTTPS and reads anonymously; otherwise the SSH URL and the ssh-agent are kept. The git stub
@@ -79,5 +119,15 @@ repo_check "rewrite to a host path -> SSH clone with the agent" "file://$tmp/" "
 for spec in '"@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"' '"@openai/codex@${CODEX_VERSION}"'; do
   if grep -qF "$spec" docker/Dockerfile; then echo "ok   Dockerfile quotes $spec"; else echo "FAIL Dockerfile does not quote $spec"; fail=1; fi
 done
+
+# build.sh names the target's stage with FIDFAB_TARGET and hands the nvidia stage the driver
+# version: the Dockerfile has a stage for each target build.sh takes, builds the one named,
+# and gives that version to uv. Checked here because CI builds no image.
+for want in 'FROM base AS target-nvidia' 'FROM base AS target-cpu' 'FROM target-${FIDFAB_TARGET}'; do
+  if grep -qxF "$want" docker/Dockerfile; then echo "ok   Dockerfile has $want"; else echo "FAIL Dockerfile lacks $want"; fail=1; fi
+done
+if grep -qF 'UV_CUDA_DRIVER_VERSION="${NVIDIA_DRIVER_VERSION}"' docker/Dockerfile; then
+  echo "ok   Dockerfile gives uv the driver version"; else echo "FAIL Dockerfile does not give uv NVIDIA_DRIVER_VERSION"; fail=1
+fi
 
 exit "$fail"

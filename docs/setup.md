@@ -110,6 +110,7 @@ from the environment ([Fabro Brave Search integration](https://docs.fabro.sh/int
 docker/build.sh                                      # generic image
 docker/build.sh https://github.com/OWNER/REPO main   # with a baked-in clone and warm caches
 docker/build.sh git@github.com:OWNER/REPO main       # private repo, cloned with your ssh-agent
+docker/build.sh --cpu                                # or --nvidia: the target, whatever this host has (see NVIDIA GPU)
 ```
 
 The image starts from `ubuntu:26.04` and installs, in this order:
@@ -139,6 +140,9 @@ pinned to the commit of a release, 5.3.3 (`PONYTAIL_REF` in the Dockerfile); `bu
 an override on (`PONYTAIL_REF='DietrichGebert/ponytail#<tag or commit>'`), and
 `fidfab-doctor` shows the version and commit an image carries.
 
+The image is built for one of two targets, `nvidia` or `cpu`: see [NVIDIA GPU](#nvidia-gpu)
+below. `build.sh` picks the one this host calls for unless `--nvidia` or `--cpu` names it.
+
 Claude Code and Codex default to `latest`, which Docker's layer cache freezes at whatever was
 latest when the layer was built. So `build.sh` passes the version of `claude` and `codex` on
 your machine as a floor (`>=2.1.325`): the layer is rebuilt whenever your version changes, and
@@ -163,6 +167,63 @@ Fabro's `GITHUB_TOKEN` rather than an SSH key.
 If your git config rewrites the URL you give (`url.<base>.insteadOf`, commonly `git@github.com:`
 to `https://github.com/`), `build.sh` clones the rewritten URL when it is plain HTTPS and reads without
 credentials, as a public repository does, and keeps the SSH URL and your ssh-agent otherwise.
+
+### NVIDIA GPU
+
+The two targets differ in the torch that cocoindex-code embeds with:
+
+| Target | torch under cocoindex-code | cocoindex-code in the image | For |
+| ------ | -------------------------- | --------------------------- | --- |
+| `nvidia` | built for CUDA, with the CUDA libraries | 5.8 to 7.4 GB, by the CUDA the driver takes | a host with an NVIDIA GPU, which sandboxes then use |
+| `cpu` | PyTorch's CPU-only build | 1.5 GB | any host |
+
+`build.sh` takes the target as `--nvidia` or `--cpu`, anywhere among its arguments. Without
+one it asks `nvidia-smi`, builds `nvidia` where that reports a driver and `cpu` where it does
+not, and prints which and why. `fidfab-doctor` shows the target of an image.
+
+A sandbox uses the GPU when all three of these hold:
+
+1. **The host has the NVIDIA driver and the
+   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):**
+   `nvidia-smi` and `nvidia-ctk --version` both answer.
+2. **The toolkit's runtime is Docker's default runtime.** Fabro cannot ask Docker for a GPU:
+   its Docker provider has no setting for a runtime or for devices, so what `--gpus all` does
+   for `docker run` is not open to a run. Under the NVIDIA runtime the image does the asking,
+   so make that runtime the default, once:
+
+   ```bash
+   sudo nvidia-ctk runtime configure --runtime=docker --set-as-default
+   sudo systemctl restart docker            # stops running sandboxes: do it between runs
+   docker info -f '{{.DefaultRuntime}}'     # prints: nvidia
+   ```
+
+   Other containers are not affected: the NVIDIA runtime acts as Docker's own for an image
+   that does not ask it for a GPU, the cpu image among them.
+3. **The environment's image is an nvidia build.** It sets `NVIDIA_VISIBLE_DEVICES=all`, which
+   asks that runtime for every GPU of the host.
+
+An nvidia build ends by telling you which case you are in: that Fabro's sandboxes get the
+GPUs, or, when Docker's default runtime is another, that they will not see them yet, with
+the commands of step 2. To check an image yourself:
+
+```bash
+docker run --rm fidfab:latest nvidia-smi   # lists the GPU; fails while step 2 or 3 is missing
+tests/test-image.sh fidfab:latest tools    # an nvidia image: torch reaches the GPU
+```
+
+Where one of the three is missing nothing fails: the sandbox has no GPU and the nvidia image
+works on the CPU. What does fail is the NVIDIA runtime as the default with a GPU it cannot
+hand over, such as a driver upgraded without a reboot (`nvidia-smi` then fails on the host
+too): Docker cannot create the container of an image that asks for a GPU, so no run of the
+nvidia image starts its sandbox. Reboot, or build with `--cpu` until you can.
+
+The image's torch has to fit the host's driver. A torch built for a newer CUDA than the
+driver supports finds no GPU, and the newest torch wants a recent driver (2.15.0, built for
+CUDA 13.2, finds none on driver 550). So `build.sh` passes the driver version `nvidia-smi`
+reports to the build, and the image gets the newest torch build that driver runs. An image
+keeps working on a newer driver; build again after a downgrade, or for the newer torch an
+upgraded driver allows (the layer is rebuilt when the driver version changes).
+With `--nvidia` on a host without a driver the image gets PyPI's torch, for the newest CUDA.
 
 ## 5. Agent credentials (Fabro vault)
 
@@ -235,6 +296,8 @@ Without credentials the tests check installation and the ACP `initialize` handsh
 credentials they run an authenticated `session/prompt` round-trip against each agent and
 `coderabbit auth status`. If the image was built with `UBUNTU_VERSION=…`, run the tests with
 the same variable set so the release check expects that version (release number or codename).
+An nvidia image is run under Docker's NVIDIA runtime where the host has it, and the tools test
+then fails unless torch reaches the GPU ([NVIDIA GPU](#nvidia-gpu)).
 
 ## 7. Register the environment and run the doctor
 

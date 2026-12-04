@@ -13,7 +13,12 @@
 # Build with ./docker/build.sh (see docs/setup.md step 4).
 
 ARG UBUNTU_VERSION=26.04
-FROM ubuntu:${UBUNTU_VERSION}
+# The hardware the image is for, nvidia or cpu: it names the stage that installs
+# cocoindex-code (see there). docker/build.sh passes it. It is declared here because a FROM
+# reads it, and that keeps it out of every step's environment: a changed value rebuilds
+# nothing above those stages.
+ARG FIDFAB_TARGET=cpu
+FROM ubuntu:${UBUNTU_VERSION} AS base
 
 # Build arguments are declared just above the step that uses them: every RUN
 # after an ARG sees it in its environment, so declaring one earlier would make
@@ -170,10 +175,45 @@ RUN curl -fsSL https://cli.coderabbit.ai/install.sh | sh \
 # starts them. Serena is registered with Claude Code at user scope
 # (~/.claude.json) and cocoindex-code (`ccc`) with Codex (~/.codex/config.toml).
 RUN uv tool install -p 3.13 serena-agent \
-    && uv tool install 'cocoindex-code[full]' \
     && ln -sf /root/.local/bin/serena /usr/local/bin/serena \
-    && ln -sf /root/.local/bin/ccc /usr/local/bin/ccc \
     && serena init
+
+# cocoindex-code[full] embeds with a local model on torch, and torch is where the targets
+# differ. Each target is a stage on the layers above; a build runs the one FIDFAB_TARGET
+# names, and FIDFAB_TARGET in the image says which it was.
+#
+# cpu: torch from PyTorch's CPU-only index, for a host without an NVIDIA GPU.
+FROM base AS target-cpu
+ENV FIDFAB_TARGET=cpu
+RUN uv tool install --torch-backend cpu 'cocoindex-code[full]' \
+    && ln -sf /root/.local/bin/ccc /usr/local/bin/ccc
+
+# nvidia: torch with the CUDA libraries it runs on a GPU with. PyPI's torch is built for the
+# newest CUDA, which wants a newer driver than many hosts have (2.15.0 is built for CUDA 13.2
+# and found no GPU on driver 550), so uv takes the newest build NVIDIA_DRIVER_VERSION
+# supports: the host's driver, which docker/build.sh reads from nvidia-smi. Without one it is
+# PyPI's (nvidia 3.0 GB, torch 1.1 GB, triton 1.0 GB); the build for driver 550, CUDA 12.9,
+# is larger (4.4 GB, 1.7 GB, 0.7 GB), against 1.5 GB for all of cocoindex-code in the cpu
+# image.
+# The NVIDIA_ variables ask the NVIDIA container runtime for the host's GPUs. Fabro's Docker
+# provider requests no devices, so a sandbox has them where that runtime is Docker's default
+# (docs/setup.md step 4); every other runtime ignores the variables.
+FROM base AS target-nvidia
+ENV FIDFAB_TARGET=nvidia \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+ARG NVIDIA_DRIVER_VERSION=""
+RUN if [ -n "${NVIDIA_DRIVER_VERSION}" ]; then \
+        export UV_TORCH_BACKEND=auto UV_CUDA_DRIVER_VERSION="${NVIDIA_DRIVER_VERSION}"; \
+    fi \
+    && uv tool install 'cocoindex-code[full]' \
+    && ln -sf /root/.local/bin/ccc /usr/local/bin/ccc
+
+# hadolint does not see that the name is one of the stages above (DL3006 wants a tag on an
+# image), and it reads SHELL per stage, though the stage inherits it with the image config.
+# hadolint ignore=DL3006
+FROM target-${FIDFAB_TARGET}
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # MCP servers can be slow to start on first use inside a fresh sandbox.
 ENV MCP_TIMEOUT=60000
 

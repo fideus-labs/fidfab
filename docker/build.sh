@@ -6,6 +6,12 @@
 #   docker/build.sh https://github.com/OWNER/REPO    # image specialised for a target repo
 #   docker/build.sh https://github.com/OWNER/REPO main fidfab:ngff-zarr
 #   docker/build.sh git@github.com:OWNER/REPO        # private repo over SSH (uses ssh-agent)
+#   docker/build.sh --nvidia [REPO [REF [IMAGE]]]    # torch on the host's NVIDIA GPU
+#   docker/build.sh --cpu [REPO [REF [IMAGE]]]       # CPU-only torch, 4 to 6 GB smaller
+#
+# Without --nvidia or --cpu the target follows this host: nvidia when nvidia-smi reports a
+# driver, cpu otherwise. An nvidia build ends by saying whether Fabro's sandboxes get the
+# GPUs, and what to run when they do not (docs/setup.md step 4, "NVIDIA GPU").
 #
 # Environment overrides: FIDFAB_IMAGE (default fidfab:latest), UBUNTU_VERSION,
 # NODE_MAJOR, RUST_TOOLCHAIN, CLAUDE_CODE_VERSION, CODEX_VERSION,
@@ -19,6 +25,15 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+target=""; positional=()
+for arg in "$@"; do
+  case "$arg" in
+    --nvidia|--cpu) target="${arg#--}" ;;
+    -*) echo "error: unknown option $arg (the targets are --nvidia and --cpu)" >&2; exit 2 ;;
+    *) positional+=("$arg") ;;
+  esac
+done
+set -- "${positional[@]}"
 repo_url="${1:-}"
 repo_ref="${2:-main}"
 image="${3:-${FIDFAB_IMAGE:-fidfab:latest}}"
@@ -57,6 +72,17 @@ case "$repo_url" in
     args+=(--ssh default)
     ;;
 esac
+# The nvidia target gets a torch built for a CUDA this host's driver supports: the newest
+# torch wants a newer driver than many hosts have, and finds no GPU on an older one. The
+# driver version is a build arg, so a changed driver reruns that layer. A failing nvidia-smi
+# prints its error on stdout, hence the match on a version.
+driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | grep -xE '[0-9]+(\.[0-9]+)+' | head -n1 || true)"
+if [[ -z "$target" ]]; then
+  if [[ -n "$driver" ]]; then target=nvidia; else target=cpu; fi
+  echo "nvidia-smi: ${driver:-no driver} on this host, so the image is built for $target (--nvidia or --cpu chooses)"
+fi
+args+=(--build-arg "FIDFAB_TARGET=$target")
+if [[ "$target" == nvidia && -n "$driver" ]]; then args+=(--build-arg "NVIDIA_DRIVER_VERSION=$driver"); fi
 # The agent versions default to "latest", which a cached layer freezes at whatever was
 # latest when it was built. Passing this host's claude / codex version as a floor reruns
 # that layer whenever the host has moved on; npm then installs "latest", or the newest
@@ -77,7 +103,26 @@ done
 # shellcheck disable=SC2206
 extra=(${DOCKER_BUILD_EXTRA_ARGS:-})
 
-echo "Building $image${repo_url:+ for $repo_url@$repo_ref}"
+echo "Building $image ($target)${repo_url:+ for $repo_url@$repo_ref}"
 DOCKER_BUILDKIT=1 docker build "${args[@]}" "${extra[@]}" "$here"
 echo
 echo "Built $image. Verify with: tests/test-image.sh $image"
+# Fabro's Docker provider cannot ask Docker for a GPU: a sandbox has one only where the
+# NVIDIA runtime, which the nvidia image asks for all GPUs, is Docker's default.
+if [[ "$target" == nvidia ]]; then
+  default_runtime="$(docker info -f '{{.DefaultRuntime}}' 2>/dev/null || true)"
+  if [[ "$default_runtime" == nvidia ]]; then
+    echo "GPU: Fabro sandboxes of this image get this host's GPUs (Docker's default runtime is nvidia)."
+  else
+    cat <<EOF
+GPU: Fabro sandboxes of this image will NOT see this host's GPUs yet, and run on the CPU.
+Fabro cannot ask Docker for a GPU, so the NVIDIA runtime has to be Docker's default runtime,
+which is ${default_runtime:-unknown} here. Make it the default once, between runs (restarting Docker stops
+running sandboxes); it needs the NVIDIA Container Toolkit:
+  sudo nvidia-ctk runtime configure --runtime=docker --set-as-default
+  sudo systemctl restart docker
+Then this lists the GPU: docker run --rm $image nvidia-smi
+See docs/setup.md, step 4, "NVIDIA GPU".
+EOF
+  fi
+fi

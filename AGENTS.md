@@ -51,7 +51,13 @@ a Docker sandbox image and tests. Keep the following in mind.
   `fidfab-review-loop` prints has its own edge, the exit with `weight=1`.
 - `tests/test-bootstrap.sh` must pass after any change to `fidfab-bootstrap`.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
-- `tests/test-build.sh` must pass after any change to `docker/build.sh`.
+- `tests/test-build.sh` must pass after any change to `docker/build.sh`. The image has two
+  targets, `nvidia` and `cpu` (`docker/build.sh --nvidia` or `--cpu`, else by the host's
+  `nvidia-smi`; `FIDFAB_TARGET` in the Dockerfile and in the image), which differ in the torch
+  under cocoindex-code. PyPI's torch is built for the newest CUDA and finds no GPU on an older
+  driver (2.15.0+cu132 on driver 550.163.01, 2026-12-04), so the nvidia target installs with
+  `UV_TORCH_BACKEND=auto` and the host's driver version in `UV_CUDA_DRIVER_VERSION`; uv's
+  `--torch-backend` works in `uv tool install` (uv 0.13.12), whatever its PyTorch guide says.
 - `tests/test-model-aliases.sh` must pass after any change to a `.fabro`, a `fidfab-*-acp`
   wrapper or `tests/check-model-aliases.sh` (`validate-workflows.sh` runs the check too).
   Workflows pass model aliases (`--model terra`), never literal IDs; exact IDs are pinned with
@@ -159,6 +165,16 @@ a Docker sandbox image and tests. Keep the following in mind.
     though `fabro validate` calls it ignored, but an ignored path named there fails the
     checkpoint's `git add` ("paths are ignored"): `.fidfab/` is kept out by `.git/info/exclude`
     alone, and every helper that writes it restores first, which writes that exclusion.
+- Fabro's Docker provider creates a sandbox without a runtime or a device request and rejects
+  `resources.gpus` ("the docker provider does not configure GPU devices"; `create.rs` of
+  sandbox-driver at the revision Fabro 0.423 pins, read on 2026-12-04). A sandbox has the
+  host's GPUs only where the NVIDIA container runtime is Docker's default and the image asks
+  it, which the nvidia target of the image does (`NVIDIA_VISIBLE_DEVICES=all`); `build.sh`
+  ends an nvidia build by saying which holds. A script node in the `fidfab` environment then
+  lists the GPU and torch reaches it (probe run on 2026-12-04, Fabro 0.423, with
+  `[run.clone] enabled = false` and `[run.run_branch] enabled = false`, which clones and
+  pushes nothing). In a container the runtime has handed GPUs, toolkit 1.20.2 sets
+  `NVIDIA_VISIBLE_DEVICES` to `void`.
 - An imported component's `exit` must have exactly one predecessor; funnel through a
   `done` diamond.
 - `@prompt` paths inside components are resolved relative to the importing workflow

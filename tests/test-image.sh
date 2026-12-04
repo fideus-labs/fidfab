@@ -11,6 +11,9 @@
 #   OPENAI_API_KEY, CODERABBIT_API_KEY / CODERABBIT_REGION.
 # UBUNTU_VERSION is passed through too, so an image built with that override
 # is checked against the release it was built from.
+# An nvidia image runs under Docker's nvidia runtime when the host has one, as a sandbox does
+# where that runtime is the default, and test-tools.sh is told to expect a GPU
+# (FIDFAB_EXPECT_GPU): it then fails unless torch reaches one.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="${1:-fidfab:latest}"; shift || true
@@ -21,10 +24,16 @@ for v in UBUNTU_VERSION CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY CODEX_AUTH_JSO
   [[ -n "${!v:-}" ]] && envs+=(-e "$v")
 done
 
+runtime=()
+if docker image inspect -f '{{.Config.Env}}' "$image" | grep -q 'FIDFAB_TARGET=nvidia' \
+  && docker info -f '{{range $name, $_ := .Runtimes}}{{$name}} {{end}}' | grep -qw nvidia; then
+  runtime=(--runtime nvidia -e FIDFAB_EXPECT_GPU=1)
+fi
+
 status=0
 for t in "${tests[@]}"; do
   echo "=== $t ($image)"
-  if docker run --rm "${envs[@]}" -v "$here:/fidfab-tests:ro" -w /tmp "$image" bash "/fidfab-tests/test-$t.sh"; then
+  if docker run --rm "${runtime[@]}" "${envs[@]}" -v "$here:/fidfab-tests:ro" -w /tmp "$image" bash "/fidfab-tests/test-$t.sh"; then
     echo "=== $t: PASS"
   else
     echo "=== $t: FAIL"; status=1
