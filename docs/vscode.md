@@ -24,6 +24,12 @@ then "Dev Containers: Reopen in Container". Run `claude` or `codex` in the integ
 diff the resulting worktree, and hand the branch to `fabro run verify --environment fidfab`.
 Copy the `.devcontainer/` folder into any target repository to get the same experience there.
 
+The Cargo target dir lives in the named volume `fidfab-cargo-target`, which Docker fills from
+the image only while it is empty, so a rebuilt image does not reach an existing volume. Images
+built before 2026-12-04 left 3.2 GB of the Rust tools' build there: once, after rebuilding the
+image, remove the dev container and run `docker volume rm fidfab-cargo-target`; the next
+"Reopen in Container" fills a new volume from the image (your own builds in it are lost).
+
 **Attach to a running workflow sandbox.** Start the run with `--preserve-sandbox`, find the
 container with `docker ps` (named after the run), then "Dev Containers: Attach to Running
 Container". You can inspect the agents' edits in `/workspace`, read the planning files, and

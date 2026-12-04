@@ -24,3 +24,6 @@
   its pipeline order, review loop and logical commits tests (all OK) and then stopped: no
   `fabro` binary in the sandbox. Not run: `docker/build.sh && tests/test-image.sh` (no docker
   daemon), hadolint (not in the sandbox).
+- 2026-12-04: Ponytail review (nice to have): `docs/vscode.md` now says that the dev
+  container's `fidfab-cargo-target` volume keeps an older image's target dir, the tools' 3.2 GB
+  included, and how to remove it once.
