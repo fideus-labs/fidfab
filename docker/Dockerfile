@@ -110,10 +110,13 @@ ENV PATH="${CARGO_HOME}/bin:${PATH}"
 # cargo install builds in CARGO_TARGET_DIR when it is set, and the one above is the target
 # dir the sandboxes share: the tools' release build would stay in the image (3.2 GB), beside
 # the registry it was built from (735 MB of index and unpacked sources). So the tools get a
-# target dir of their own, removed with the registry in the same layer.
+# target dir of their own, removed with the registry in the same layer. The last test fails
+# the build if the shared one exists all the same (the shell keeps the image's value): checked
+# here, before a baked-in repository's warm build, which may compile the tools' crates itself.
 RUN CARGO_TARGET_DIR=/tmp/cargo-install \
         cargo install --locked cargo-nextest cargo-llvm-cov cargo-deny cargo-audit wasm-pack sccache \
-    && rm -rf /tmp/cargo-install ${CARGO_HOME}/registry
+    && rm -rf /tmp/cargo-install ${CARGO_HOME}/registry \
+    && test ! -e "${CARGO_TARGET_DIR}"
 # sccache wraps rustc so compiled crates are reused across checkouts; the warm
 # build at the end of this file fills it.
 ENV RUSTC_WRAPPER=sccache \

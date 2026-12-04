@@ -27,3 +27,12 @@
 - 2026-12-04: Ponytail review (nice to have): `docs/vscode.md` now says that the dev
   container's `fidfab-cargo-target` volume keeps an older image's target dir, the tools' 3.2 GB
   included, and how to remove it once.
+- 2026-12-04: Codex review: the name check failed a correct image whose baked-in repository is,
+  or depends on, one of the tools, since the warm build fetches and compiles it in the shared
+  dirs. The install `RUN` now ends with `test ! -e "${CARGO_TARGET_DIR}"`, before any warm
+  build; replayed with a small local crate in place of the six, it passes as written and fails
+  when the install has no target dir of its own. `tests/test-tools.sh` checks only generic
+  images (no `$FIDFAB_REPO/.git`), where the shared target dir and the registry must be empty.
+  Against fixture dirs, it passes with neither dir or both empty and fails with anything in
+  either. An image with a baked-in repository that depends on `sccache` passes. Against this
+  sandbox's dirs read as generic, it fails.
