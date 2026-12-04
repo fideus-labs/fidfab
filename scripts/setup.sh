@@ -488,7 +488,15 @@ step_environment() {
   if ! docker image inspect "$FIDFAB_IMAGE" >/dev/null 2>&1; then
     note "Image $FIDFAB_IMAGE not found locally. Build it with: docker/build.sh <target-repo-url>"
   fi
-  ensure_toml_block "[environments.fidfab]" <<EOF
+  # The server moves the block from settings.toml into its catalog on start-up, keeping a backup
+  # of both each time, so add it again only when the catalog lacks it (or has another image).
+  # shortcut: reads the local server's private SQLite table and compares the image only; use a
+  # catalog command or API once the CLI has one.
+  if have sqlite3 && [[ "$(sqlite3 -readonly "$HOME/.fabro/storage/db/fabro.sqlite3" \
+      "select image_docker from environments where id = 'fidfab'" 2>/dev/null)" == "$FIDFAB_IMAGE" ]]; then
+    note "The server's environment catalog already has fidfab ($FIDFAB_IMAGE)."
+  else
+    ensure_toml_block "[environments.fidfab]" <<EOF
 # fidfab: locally built sandbox image. The server imports this table into its
 # environment catalog on start-up; the workflows also declare it themselves.
 [environments.fidfab]
@@ -501,7 +509,8 @@ docker = "$FIDFAB_IMAGE"
 preserve = false
 stop_on_terminal = true
 EOF
-  fabro server restart --no-upgrade-check >/dev/null 2>&1 || true
+    fabro server restart --no-upgrade-check >/dev/null 2>&1 || true
+  fi
   note "Select it per run: fabro run <workflow> --environment fidfab (Fabro ignores the workflow's run.environment.id)."
 }
 

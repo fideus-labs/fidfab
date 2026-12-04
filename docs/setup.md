@@ -330,7 +330,10 @@ The workflows select the server-managed environment `fidfab` (`[run.environment]
 `workflow.toml`). Fabro reads `[environments.*]` tables only from the server's
 `~/.fabro/settings.toml`, never from a workflow, so this step is required:
 `scripts/setup.sh environment` appends the table below and restarts the server, which moves it
-into its persisted environment catalog (the block then disappears from `settings.toml`).
+into its persisted environment catalog (the block then disappears from `settings.toml`, and the
+server keeps a backup of each in `~/.fabro`). A re-run that finds `fidfab` with the same image in
+the catalog, which it reads with `sqlite3`, does neither; without `sqlite3` it appends and
+restarts again.
 
 ```toml
 [environments.fidfab]

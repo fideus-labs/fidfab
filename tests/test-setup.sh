@@ -2,7 +2,8 @@
 # test-setup.sh — host-side check that `scripts/setup.sh fabro` skips Fabro's LLM wizard
 # step (and with it the "OpenAI (Codex) detected" device-login prompt) whenever gh is
 # logged in, and falls back to the interactive wizard otherwise, and that the environment
-# step writes its settings.toml block exactly once, and that a secret already in the vault
+# step writes its settings.toml block exactly once, and not when the server's catalog already
+# has the image, and that a secret already in the vault
 # is not requested again, and that the author step copies git config user.name/email into
 # [run.git.author]. Stubs fabro, gh, claude and codex.
 set -euo pipefail
@@ -28,6 +29,7 @@ cat > "$tmp/bin/gh" <<'STUB'
 [[ -n "${GH_STUB_LOGIN:-}" ]] && { echo "$GH_STUB_LOGIN"; exit 0; }
 exit 1
 STUB
+printf '#!/usr/bin/env bash\necho "${SQLITE_STUB_IMAGE:-}"\n' > "$tmp/bin/sqlite3" # the server's environment catalog
 for cli in claude codex; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$FIDFAB_TEST_LOG"\n' "$cli" > "$tmp/bin/$cli"
 done
@@ -63,6 +65,15 @@ check "settings.toml present -> no install" ""
 scripts/setup.sh environment >/dev/null; scripts/setup.sh environment >/dev/null
 n="$(grep -cF '[environments.fidfab]' "$tmp/home/.fabro/settings.toml")"
 if [[ "$n" == 1 ]]; then echo "ok   environment step appends its block once"; else echo "FAIL environment step: $n blocks"; fail=1; fi
+# The server moves the block into its catalog on start-up (and backs up both), so a catalog
+# that already has the image gets neither the block nor a restart; another image gets both.
+mkdir -p "$tmp/catalog/.fabro"; : > "$FIDFAB_TEST_LOG"
+HOME="$tmp/catalog" FIDFAB_IMAGE=fidfab:latest SQLITE_STUB_IMAGE=fidfab:latest scripts/setup.sh environment >/dev/null
+check "environment step leaves a catalog that has fidfab alone" ""
+HOME="$tmp/catalog" FIDFAB_IMAGE=fidfab:latest SQLITE_STUB_IMAGE=fidfab:old scripts/setup.sh environment >/dev/null
+check "environment step re-registers fidfab with another image" "server restart --no-upgrade-check"
+grep -qF '[environments.fidfab]' "$tmp/catalog/.fabro/settings.toml" \
+  && echo "ok   ... and appends its block" || { echo "FAIL environment step: no block for another image"; fail=1; }
 
 # The Gemini catalog rows must declare reasoning and its effort levels, or Fabro refuses the
 # medium effort the workflows request. Run before the secret checks below; its own secret call is discarded.
