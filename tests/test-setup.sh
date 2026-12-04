@@ -64,12 +64,12 @@ scripts/setup.sh environment >/dev/null; scripts/setup.sh environment >/dev/null
 n="$(grep -cF '[environments.fidfab]' "$tmp/home/.fabro/settings.toml")"
 if [[ "$n" == 1 ]]; then echo "ok   environment step appends its block once"; else echo "FAIL environment step: $n blocks"; fail=1; fi
 
-# The Gemini catalog rows must declare reasoning_effort, or Fabro drops the medium effort the
-# workflows request. Run before the secret checks below; its own secret call is discarded.
+# The Gemini catalog rows must declare reasoning and its effort levels, or Fabro refuses the
+# medium effort the workflows request. Run before the secret checks below; its own secret call is discarded.
 FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm >/dev/null 2>&1 </dev/null || true
-# Each model section must carry both keys (not just the file as a whole).
+# Each model section must carry both lines (not just the file as a whole).
 n="$(awk '/^\[llm\.providers\.litellm\.models\./ { m = $0 }
-          m != "" && /^capabilities = .*reasoning_effort = \{/ { c[m] = 1 }
+          m != "" && /^capabilities = .*reasoning = true, reasoning_effort = \{/ { c[m] = 1 }
           m != "" && /^protocol_options = \{ reasoning_effort_levels = true \}/ { p[m] = 1 }
           END { for (k in c) if (k in p) n++; print n + 0 }' "$tmp/home/.fabro/settings.toml")"
 if [[ "$n" == 2 ]]; then echo "ok   litellm step declares reasoning effort on both Gemini models"; else echo "FAIL litellm step: $n models declare reasoning effort"; fail=1; fi
@@ -224,16 +224,17 @@ out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh 
 n="$(grep -cF 'protocol_options = ' "$tmp/oldhome/.fabro/settings.toml" || true)"
 if [[ "$out" == *'models."vertex-gemini-3.8-flash"] lacks protocol_options.reasoning_effort_levels = true'* &&
       "$out" == *'models."vertex-gemini-4-neon"] lacks protocol_options.reasoning_effort_levels = true'* &&
-      "$out" != *"lacks capabilities.reasoning_effort"* && "$n" == 0 ]]; then
+      "$out" != *"lacks capabilities.reasoning"* && "$out" != *'does not support reasoning'* && "$n" == 0 ]]; then
   echo "ok   litellm step warns about an existing block without reasoning effort"
 else echo "FAIL litellm step: no warning for an old block (or block rewritten: $n): $out"; fail=1; fi
-# Only one model updated by hand: the other is still reported, for both keys.
+# Only one model updated by hand: the other is still reported, for each key.
 awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
      neon && /^capabilities = / { print "capabilities = { text = true, tools = true }"; next }
      neon && /^protocol_options = / { next }
      { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
-if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
+if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning = true'* &&
+      "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
       "$out" == *'models."vertex-gemini-4-neon"] lacks protocol_options.reasoning_effort_levels = true'* &&
       "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
   echo "ok   litellm step checks each Gemini model section"
@@ -245,18 +246,56 @@ awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
      { print }
      END { print "[llm.providers.litellm.models.\"vertex-gemini-4-neon\".capabilities]"
            print "text = true"
+           print "reasoning = true"
            print "reasoning_effort = { low = true, high = true }   # no medium"
            print "[llm.providers.litellm.models.\"vertex-gemini-4-neon\".protocol_options]"
            print "reasoning_effort_levels = true"
+           print "[llm.providers.litellm.models.\"vertex-gemini-3.8-flash\".capabilities]"
+           print "reasoning = true"
            print "[llm.providers.litellm.models.\"vertex-gemini-3.8-flash\".capabilities.reasoning_effort]"
            print "medium = true" }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
 sed -i '/^\[llm\.providers\.litellm\.models\."vertex-gemini-3\.8-flash"\]/,/^$/{/^capabilities = /d}' "$tmp/oldhome/.fabro/settings.toml"
 out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
 if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning_effort'* &&
       "$out" != *'models."vertex-gemini-4-neon"] lacks protocol_options'* &&
+      "$out" != *'lacks capabilities.reasoning = true'* &&
       "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
   echo "ok   litellm step reads sub-table forms and requires medium"
 else echo "FAIL litellm step: sub-table forms or missing medium misread: $out"; fail=1; fi
+# Fabro refuses every effort of a row without reasoning = true, whatever levels it lists: the
+# step says so, and does not take reasoning_effort for it, in either inline form.
+for row in 'capabilities = { text = true, tools = true, reasoning_effort = { low = true, medium = true, high = true } }' \
+           'capabilities.reasoning_effort = { low = true, medium = true, high = true }'; do
+  awk -v row="$row" '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+       neon && /^capabilities = / { print row; next }
+       { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
+  out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  if [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning = true, so every node'*'does not support reasoning'* &&
+        "$out" != *'lacks capabilities.reasoning_effort'* && "$out" != *'models."vertex-gemini-3.8-flash"] lacks'* ]]; then
+    echo "ok   litellm step requires reasoning itself of a row that lists the levels: ${row%% =*}"
+  else echo "FAIL litellm step: a Neon row without reasoning not reported in '$row': $out"; fail=1; fi
+done
+# reasoning = true is read first or after the nested table in an inline table, and dotted beside
+# the model's keys, each key bare or quoted; false, or the string "true", is not true. awk -v turns
+# each \n into a line break.
+for case in 'quiet|capabilities = { reasoning = true, text = true, reasoning_effort = { low = true, medium = true, high = true } }' \
+            'quiet|capabilities = { text = true, reasoning_effort = { low = true, medium = true, high = true }, reasoning = true }' \
+            'quiet|capabilities.reasoning = true\ncapabilities.reasoning_effort = { low = true, medium = true, high = true }' \
+            "quiet|capabilities = { text = true, \"reasoning\" = true, 'reasoning_effort' = { low = true, 'medium' = true, \"high\" = true } }" \
+            "quiet|\"capabilities\".'reasoning' = true\n'capabilities'.\"reasoning_effort\" = { low = true, medium = true, high = true }" \
+            'warn|capabilities = { text = true, reasoning = false, reasoning_effort = { low = true, medium = true, high = true } }' \
+            'warn|capabilities.reasoning = false\ncapabilities.reasoning_effort = { low = true, medium = true, high = true }' \
+            'warn|capabilities = { text = true, reasoning = "true", reasoning_effort = { low = true, medium = true, high = true } }'; do
+  want="${case%%|*}"; row="${case#*|}"
+  awk -v row="$row" '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
+       neon && /^capabilities = / { print row; next }
+       { print }' "$tmp/home/.fabro/settings.toml" > "$tmp/oldhome/.fabro/settings.toml"
+  out="$(HOME="$tmp/oldhome" FIDFAB_LITELLM_DIR="$tmp/nolitellm" scripts/setup.sh litellm 2>&1 </dev/null || true)"
+  got=quiet; [[ "$out" == *'models."vertex-gemini-4-neon"] lacks capabilities.reasoning = true'* ]] && got=warn
+  if [[ "$got" == "$want" && "$out" != *'lacks capabilities.reasoning_effort'* ]]; then
+    echo "ok   litellm step reads reasoning in '${row%%\\n*}': $want"
+  else echo "FAIL litellm step: '$row' should $want: $out"; fail=1; fi
+done
 # The workflows ask Neon for high too (the review that stands in for Codex): a row without it is reported.
 awk '/^\[llm\.providers\.litellm\.models\."vertex-gemini-4-neon"\]/ { neon = 1 }
      neon && /^capabilities = / { print "capabilities = { text = true, reasoning_effort = { low = true, medium = true } }"; next }
