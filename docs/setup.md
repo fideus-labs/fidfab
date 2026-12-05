@@ -126,8 +126,38 @@ wired into Claude Code as an MCP server, [cocoindex-code](https://github.com/coc
 wired into Codex as an MCP server, the planning-with-files, CodeRabbit code-review and
 Cloudflare security-audit skills for both agents, and the
 [ponytail](https://github.com/DietrichGebert/ponytail) plugin for Claude Code. The `gh` and
-`docker` CLIs are present for the PR stages. Pin versions with `CLAUDE_CODE_VERSION`,
-`CODEX_VERSION`, `RUST_TOOLCHAIN`, `PONYTAIL_REF`, etc.
+`docker` CLIs are present for the PR stages.
+
+Of these the image pins the Ubuntu release, Node's major version, the commit of each skill
+and of the ponytail plugin, and the release of the skills CLI that installs the skills (1.10.1).
+Everything else is the latest when its layer is built: the apt packages, pixi, uv, the stable
+Rust toolchain and the cargo tools, Vite+, npm, the agents and their ACP adapters, the
+CodeRabbit CLI, Serena and cocoindex-code. Of those,
+`build.sh` passes on a version for the Rust toolchain, the agents, the adapters and the skills
+CLI (`RUST_TOOLCHAIN`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `CLAUDE_AGENT_ACP_VERSION`,
+`CODEX_ACP_VERSION`, `SKILLS_CLI_VERSION`), and another Ubuntu release or Node major with
+`UBUNTU_VERSION` and `NODE_MAJOR`; the rest have no override.
+
+A skill is more than Markdown. planning-with-files registers hooks, in its `SKILL.md`, that
+run its `scripts/skill-hook.sh` in a session that has loaded the skill, and security-audit
+brings node validators that the audit runs, both with the run's credentials. Even the text of
+a `SKILL.md` can run commands: Claude Code runs a command written as `` !`cmd` `` or in a
+fenced block opened with ```` ```! ```` as it loads the skill (none of the three has one). So
+each skill is pinned to a commit (`PLANNING_WITH_FILES_REF`, `CODERABBIT_SKILLS_REF` and
+`CLOUDFLARE_SECURITY_AUDIT_REF` in the Dockerfile): planning-with-files to its release 3.29.4,
+code-review to CodeRabbit's release 1.2.2, the last with the skill the CodeRabbit stage
+follows (upstream has renamed it since), and security-audit to a commit of `main`, which has
+no releases. `build.sh` passes an override on
+(`PLANNING_WITH_FILES_REF='OthmanAdi/planning-with-files/skills/planning-with-files#<commit>'`).
+The build fails unless each ref names the skill's directory and a full commit and the skills
+CLI installed from them: a branch or a tag can move, and a repository can hold more than one
+skill of a name (planning-with-files has one for each agent, with hooks and scripts of their
+own). The build reads that from the lock file the skills CLI keeps for itself, and so trusts
+the CLI: it is pinned to release 1.10.1, which the check was written against, and
+`SKILLS_CLI_VERSION` moves it (a later release may change the file and fail the build). Read what a commit's hooks, scripts and such
+commands do before you move a pin: `tests/test-tools.sh` fails on a hook event or a kind of
+file it does not know, and on any such command. `fidfab-doctor` shows the commits an image
+carries.
 
 The ponytail plugin brings its skills and its lifecycle hooks. The simplify stage runs one of
 the skills, `ponytail-review`. The hooks would put ponytail's ruleset into every Claude Code
