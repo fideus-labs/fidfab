@@ -16,7 +16,7 @@ components.
 2. Claude Code implements the approved plan in the sandbox.
 3. The verification pipeline runs over the diff: coverage of uncovered behaviour (opus), a
    [ponytail](https://github.com/DietrichGebert/ponytail) review (fable) that simplifies the
-   change, Codex (terra) review, Claude (fable) review, CodeRabbit review and autonomous fix
+   change, Codex (astra) review, Claude (fable) review, CodeRabbit review and autonomous fix
    (opus), a security review, a personal-data decision with an optional Cloudflare security
    audit, each followed by an opus "verify and address" pass that writes a Markdown record of
    the approach taken per finding. The ponytail review is the `ponytail-review` skill of the
@@ -166,7 +166,12 @@ this inside the sandbox and records it as `FIDFAB_PLAN_SLUG` in `.fidfab/run.env
 `fidfab-bootstrap` is part of the sandbox image, so rebuild the image after updating fidfab
 ([Build the sandbox image](setup.md#4-build-the-sandbox-image)). An image older than the workflows
 does not record `FIDFAB_PLAN_SLUG`: the agents then fall back to the plan directory the task
-already has, or `task`, and neither a `-I plan_slug=...` value nor the branch name is used.
+already has, or `task`, and neither a `-I plan_slug=...` value nor the branch name is used. An
+image built before the `astra` alias sends `astra` to Codex as a model ID, which Codex answers
+is not supported. No review stage fails, but the preflight records Codex as down (`Codex: down`
+in `.fidfab/reviews/preflight.md`), Gemini does every independent review of the run in its
+place, as each review's record says, and the personal-data decision, which asks Codex whatever
+the preflight found, is not taken, so the security audit runs on every diff.
 
 ### Forks
 

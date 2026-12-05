@@ -118,10 +118,10 @@
 <polygon fill="#666666" stroke="#666666" points="264.23,-921.74 266.79,-932.02 271.2,-922.38 264.23,-921.74"/>
 </g>
 <!-- critique -->
-<g id="node8" class="node codex terra review">
+<g id="node8" class="node codex astra review">
 <title>critique</title>
 <ellipse fill="none" stroke="#357f9e" cx="914.73" cy="-794.8" rx="116.29" ry="18"/>
-<text xml:space="preserve" text-anchor="middle" x="914.73" y="-791.2" font-family="Helvetica,sans-Serif" font-size="12.00" fill="#1a1a1a">Critique roadmap (Codex terra)</text>
+<text xml:space="preserve" text-anchor="middle" x="914.73" y="-791.2" font-family="Helvetica,sans-Serif" font-size="12.00" fill="#1a1a1a">Critique roadmap (Codex astra)</text>
 </g>
 <!-- critique_down -->
 <g id="node11" class="node">

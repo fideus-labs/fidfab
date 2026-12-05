@@ -4,10 +4,10 @@
 # Usage: fidfab-codex-acp [--model <alias|id>] [--effort <minimal|low|medium|high|xhigh>]
 #
 # Model aliases:
-#   terra -> ${FIDFAB_MODEL_TERRA:-gpt-6.1-terra}   (independent review)
+#   astra -> ${FIDFAB_MODEL_ASTRA:-gpt-6.2-astra}   (independent review)
 # Any other value is passed to Codex unchanged. Workflows in this repository use
-# aliases only (tests/check-model-aliases.sh); pin IDs with FIDFAB_MODEL_TERRA.
-# The former luna alias was replaced by terra and is rejected.
+# aliases only (tests/check-model-aliases.sh); pin IDs with FIDFAB_MODEL_ASTRA.
+# The former luna and terra aliases were replaced by astra and are rejected.
 #
 # Credentials: fidfab-bootstrap writes $CODEX_HOME/auth.json from the
 # CODEX_AUTH_JSON_B64 secret (ChatGPT subscription or API key). OPENAI_API_KEY
@@ -28,18 +28,24 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# luna was replaced by terra; fail early instead of sending "luna" to Codex as a model ID.
-# Kept outside the alias block below so tests/check-model-aliases.sh does not treat it as one.
-if [[ "$model" == luna ]]; then
-  echo "fidfab-codex-acp: the luna alias was replaced by terra; use --model terra" \
-    "(pin an ID with FIDFAB_MODEL_TERRA)" >&2
-  exit 64
-fi
-[[ -n "${FIDFAB_MODEL_LUNA:-}" ]] && echo "fidfab-codex-acp: warning: FIDFAB_MODEL_LUNA is" \
-  "ignored since luna was replaced by terra; set FIDFAB_MODEL_TERRA instead" >&2
+# luna and terra were replaced by astra; fail early instead of sending the name to Codex as a
+# model ID. Kept outside the alias block below so tests/check-model-aliases.sh does not treat
+# them as aliases.
+for former in luna terra; do
+  if [[ "$model" == "$former" ]]; then
+    echo "fidfab-codex-acp: the $former alias was replaced by astra; use --model astra" \
+      "(pin an ID with FIDFAB_MODEL_ASTRA)" >&2
+    exit 64
+  fi
+  pin="FIDFAB_MODEL_${former^^}"
+  if [[ -n "${!pin:-}" ]]; then
+    echo "fidfab-codex-acp: warning: $pin is ignored since $former was replaced by astra;" \
+      "set FIDFAB_MODEL_ASTRA instead" >&2
+  fi
+done
 
 case "$model" in
-  terra|"") model="${FIDFAB_MODEL_TERRA:-gpt-6.1-terra}" ;;
+  astra|"") model="${FIDFAB_MODEL_ASTRA:-gpt-6.2-astra}" ;;
 esac
 
 # CODEX_CONFIG below is JSON built by interpolation; restrict both values to plain tokens so a

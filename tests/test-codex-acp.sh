@@ -3,7 +3,7 @@
 #
 # Without credentials only the protocol handshake is checked. With
 # CODEX_AUTH_JSON_B64 (materialised by fidfab-bootstrap) or OPENAI_API_KEY a
-# one-line prompt is sent to the configured "terra" alias and the answer checked.
+# one-line prompt is sent to the configured "astra" alias and the answer checked.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 echo "[codex-acp] adapter: $(command -v codex-acp) ($(codex-acp --version 2>/dev/null || echo '?'))"
@@ -20,8 +20,8 @@ if [[ -n "${CODEX_AUTH_JSON_B64:-}" && ! -f "$CODEX_HOME/auth.json" ]]; then
 fi
 if [[ ! -f "$CODEX_HOME/auth.json" && -z "${OPENAI_API_KEY:-}" ]]; then
   echo "[codex-acp] no credentials; handshake only"
-  node "$here/acp-smoke.mjs" --handshake-only --timeout 60 -- fidfab-codex-acp --model terra
+  node "$here/acp-smoke.mjs" --handshake-only --timeout 60 -- fidfab-codex-acp --model astra
 else
-  node "$here/acp-smoke.mjs" --timeout 240 -- fidfab-codex-acp --model terra --effort low
+  node "$here/acp-smoke.mjs" --timeout 240 -- fidfab-codex-acp --model astra --effort low
 fi
 echo "[codex-acp] OK"

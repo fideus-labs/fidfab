@@ -67,7 +67,7 @@ a Docker sandbox image and tests. Keep the following in mind.
   older than every CUDA build uv knows (418.39) torch resolves `+cpu`, and the stage fails.
 - `tests/test-model-aliases.sh` must pass after any change to a `.fabro`, a `fidfab-*-acp`
   wrapper or `tests/check-model-aliases.sh` (`validate-workflows.sh` runs the check too).
-  Workflows pass model aliases (`--model terra`), never literal IDs; exact IDs are pinned with
+  Workflows pass model aliases (`--model astra`), never literal IDs; exact IDs are pinned with
   `FIDFAB_MODEL_*` in `[run.environment.env]`.
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.

@@ -21,24 +21,25 @@ check() {
   fi
 }
 
-check "codex terra"                     pass 'fidfab-codex-acp --model terra'
-check "codex terra after --effort"      pass 'fidfab-codex-acp --effort medium --model terra'
+check "codex astra"                     pass 'fidfab-codex-acp --model astra'
+check "codex astra after --effort"      pass 'fidfab-codex-acp --effort medium --model astra'
 check "codex without --model"           pass 'fidfab-codex-acp --effort low'
 check "claude opus"                     pass 'fidfab-claude-acp --model opus --effort max'
 check "codex luna (removed alias)"      fail 'fidfab-codex-acp --model luna'
+check "codex terra (removed alias)"     fail 'fidfab-codex-acp --model terra'
 check "luna after --effort"             fail 'fidfab-codex-acp --effort medium --model luna'
 check "--model missing its value"       fail 'fidfab-codex-acp --model --effort medium'
 check "--model at end without value"    fail 'fidfab-codex-acp --model'
 check "option name is not an alias"     fail 'fidfab-codex-acp --model --help'
-check "regex metachars are literal"     fail 'fidfab-codex-acp --model t.rra'
+check "regex metachars are literal"     fail 'fidfab-codex-acp --model a.tra'
 check "claude o.us"                     fail 'fidfab-claude-acp --model o.us'
-check "--model= form"                   fail 'fidfab-codex-acp --model=terra'
-check "unknown wrapper"                 fail 'fidfab-nope-acp --model terra'
+check "--model= form"                   fail 'fidfab-codex-acp --model=astra'
+check "unknown wrapper"                 fail 'fidfab-nope-acp --model astra'
 check "empty acp.command"               fail ''
 check "whitespace-only acp.command"     fail '   '
-check "path-qualified wrapper"          fail '/usr/local/bin/fidfab-codex-acp --model terra'
+check "path-qualified wrapper"          fail '/usr/local/bin/fidfab-codex-acp --model astra'
 check "path-qualified luna"             fail '/usr/local/bin/fidfab-codex-acp --model luna'
-check "slash inside wrapper name"       fail 'fidfab-../../foo-acp --model terra'
+check "slash inside wrapper name"       fail 'fidfab-../../foo-acp --model astra'
 check "non-fidfab command is ignored"   pass '/usr/bin/other-agent --model whatever'
 if "$repo/tests/check-model-aliases.sh"; then echo "ok   repository workflows"
 else echo "FAIL repository workflows use unknown aliases"; fail=1; fi
