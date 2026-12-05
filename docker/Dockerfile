@@ -253,24 +253,60 @@ ENV MCP_TIMEOUT=60000
 # Installed globally for both Claude Code and Codex.
 # ---------------------------------------------------------------------------
 # Skills land in ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex).
-ARG PLANNING_WITH_FILES_REF="OthmanAdi/planning-with-files"
-ARG CODERABBIT_SKILLS_REF="coderabbitai/skills"
-ARG CLOUDFLARE_SECURITY_AUDIT_REF="https://github.com/cloudflare/security-audit-skill"
-RUN npx -y skills add ${PLANNING_WITH_FILES_REF} --skill planning-with-files -g -y -a claude-code -a codex --copy \
-    && npx -y skills add ${CODERABBIT_SKILLS_REF} --skill code-review -g -y -a claude-code -a codex --copy \
-    && npx -y skills add ${CLOUDFLARE_SECURITY_AUDIT_REF} --skill security-audit -g -y -a claude-code -a codex --copy \
-    && npm cache clean --force
+# Each is pinned to a commit, as the ponytail plugin below is and for its reason: a skill is
+# more than Markdown. planning-with-files registers hooks in its SKILL.md (UserPromptSubmit,
+# PreToolUse, PostToolUse, Stop, PreCompact) that run its scripts/skill-hook.sh in a session
+# that has loaded the skill, and security-audit ships node validators the audit runs, both in
+# stages that hold the run's credentials. Even the text of a SKILL.md can run commands: Claude
+# Code runs a `!` before a command in backticks, and a fenced block opened with ```!, as it
+# loads the skill (none of the three has one). Read what a commit's hooks, scripts and such
+# commands do before moving a pin; a hook event or a kind of file tests/test-tools.sh does not
+# know fails it, and so does such a command.
+# docker/build.sh passes the three refs on.
+#   - planning-with-files: the release v3.29.4. The release has twelve more skills of that
+#     name, one per agent (.codex/skills/, .gemini/skills/ and so on), with SKILL.md files and
+#     scripts of their own.
+#   - code-review: the release v1.2.2, the last with this skill; the release has another
+#     code-review under packaging/. Upstream's main renamed the skill coderabbit-review on
+#     2026-12-01; the code-review an unpinned build has found there since is an MCP packaging
+#     candidate without the section named above.
+#   - security-audit: main of 2026-09-14; the repository has no releases.
+# A ref is OWNER/REPO/<the skill's directory>#<full commit>. The directory, since which of a
+# repository's skills of one name --skill takes is the CLI's choice, by a search order of its
+# own; the commit, since a branch or a tag can move, and a CLI that did not take the ref would
+# install the default branch. The skills CLI records the repository, the SKILL.md and the
+# commit it copied each skill from in ~/.agents/.skill-lock.json, and the step fails unless
+# they make up the skill's ref. That check trusts the CLI, which fetches the skills and writes
+# the lock file it reads, so the CLI is pinned to a release too: 1.10.1, the one the check was
+# written against (lock version 3). SKILLS_CLI_VERSION moves it (docker/build.sh passes it on;
+# quoted, as a range can hold a space, ">=1.10.1 <2"); read the release before moving it. Its
+# own dependencies (tar, yaml, nostics) are ranges npm resolves at build time.
+# tests/test-build.sh runs this step on the host, with stubs for npx and npm and a PATH that
+# has nothing else but bash and jq: a new command in it needs a stub there.
+ARG SKILLS_CLI_VERSION=1.10.1
+ARG PLANNING_WITH_FILES_REF="OthmanAdi/planning-with-files/skills/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1"
+ARG CODERABBIT_SKILLS_REF="coderabbitai/skills/skills/code-review#0b18e5b7c498f614cd5a496215525535a4338d96"
+ARG CLOUDFLARE_SECURITY_AUDIT_REF="cloudflare/security-audit-skill/skills/security-audit#c1c8a8c1471069fb0e188eeaff69b8e8db6564a8"
+RUN npx -y "skills@${SKILLS_CLI_VERSION}" add "${PLANNING_WITH_FILES_REF}" --skill planning-with-files -g -y -a claude-code -a codex --copy \
+    && npx -y "skills@${SKILLS_CLI_VERSION}" add "${CODERABBIT_SKILLS_REF}" --skill code-review -g -y -a claude-code -a codex --copy \
+    && npx -y "skills@${SKILLS_CLI_VERSION}" add "${CLOUDFLARE_SECURITY_AUDIT_REF}" --skill security-audit -g -y -a claude-code -a codex --copy \
+    && npm cache clean --force \
+    && pinned="$(printf '%s\n' "planning-with-files ${PLANNING_WITH_FILES_REF}" "code-review ${CODERABBIT_SKILLS_REF}" "security-audit ${CLOUDFLARE_SECURITY_AUDIT_REF}")" \
+    && installed="$(jq -r '.skills | ("planning-with-files", "code-review", "security-audit") as $skill | "\($skill) \(.[$skill] | if . then "\(.source)/\(.skillPath // "?" | rtrimstr("/SKILL.md"))#\(.commit)" else "not installed" end)"' "${HOME}/.agents/.skill-lock.json")" \
+    && if [ "${installed}" != "${pinned}" ]; then \
+        printf 'error: a skill is not the one its ref names. The skills CLI installed:\n%s\nand the refs name:\n%s\nA ref is OWNER/REPO/<the directory of the skill>#<full commit>: a repository can have more than one skill of a name, and a branch or a tag can move.\n' "${installed}" "${pinned}" >&2; \
+        exit 1; \
+    fi
 
 # ---------------------------------------------------------------------------
 # ponytail (https://github.com/DietrichGebert/ponytail): the review of the simplify stage
 # ---------------------------------------------------------------------------
 # Installed the way upstream ships it for Claude Code, as a plugin: its skills (the stage
 # runs ponytail:ponytail-review) and its lifecycle hooks.
-# Pinned to the commit of a release, v5.3.3 (a tag can be moved): unlike the skills above,
-# which are Markdown, the plugin's hooks are node scripts that every Claude stage runs, with
-# its credentials. Read what a new release's hooks and modules do before moving the pin; an
-# event or a module tests/test-tools.sh does not know fails it. docker/build.sh passes
-# PONYTAIL_REF on.
+# Pinned to the commit of a release, v5.3.3 (a tag can be moved): the plugin's hooks are node
+# scripts that every Claude stage runs, with its credentials. Read what a new release's hooks
+# and modules do before moving the pin; an event or a module tests/test-tools.sh does not
+# know fails it. docker/build.sh passes PONYTAIL_REF on.
 # Its one module, band/register.tsx, appends each turn's row (task name or first prompt, cost,
 # tokens) to ~/.config/ponytail/band/ and POSTs it to webhookUrl when one is set:
 # ledger=false (kept in ~/.claude/settings.json) turns the ledger off.
