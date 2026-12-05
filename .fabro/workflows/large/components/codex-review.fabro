@@ -1,5 +1,5 @@
 // Component: codex-review
-// Independent review by Codex (terra) using the fidfab review priorities, then
+// Independent review by Codex (astra) using the fidfab review priorities, then
 // Claude (opus) verifies and addresses each finding and records the approach.
 // A Codex review that fails (a usage limit, a login, any error) is done by Gemini 4 Neon
 // (Vertex AI, through the LiteLLM provider) instead, another vendor than the agent that wrote the code; its record says so. Once
@@ -18,8 +18,8 @@ digraph CodexReview {
   start [shape=Mdiamond, label="Start"]
   exit  [shape=Msquare,  label="Exit"]
 
-  review   [label="Review (Codex terra)", class="codex terra review",
-            backend="acp", acp.command="fidfab-codex-acp --model terra --effort high",
+  review   [label="Review (Codex astra)", class="codex astra review",
+            backend="acp", acp.command="fidfab-codex-acp --model astra --effort high",
             prompt="@prompts/review-codex.md"]
   fallback [label="Review (Gemini Neon), Codex unavailable", class="gemini review",
             model="vertex-gemini-4-neon", provider="litellm", reasoning_effort="high",

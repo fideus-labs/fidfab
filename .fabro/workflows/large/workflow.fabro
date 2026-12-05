@@ -26,8 +26,8 @@ digraph FidfabLarge {
             backend="acp", acp.command="fidfab-claude-acp --model fable --effort xhigh",
             prompt="@components/prompts/roadmap-revise.md", max_visits=25]
 
-  critique [label="Critique roadmap (Codex terra)", class="codex terra review",
-            backend="acp", acp.command="fidfab-codex-acp --model terra --effort high",
+  critique [label="Critique roadmap (Codex astra)", class="codex astra review",
+            backend="acp", acp.command="fidfab-codex-acp --model astra --effort high",
             prompt="@components/prompts/roadmap-codex-critique.md"]
   critique_fallback [label="Critique roadmap (Gemini Neon), Codex unavailable", class="gemini review",
             model="vertex-gemini-4-neon", provider="litellm", reasoning_effort="high",

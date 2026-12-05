@@ -17,8 +17,8 @@ digraph Preflight {
                  backend="acp", acp.command="fidfab-claude-acp --model opus --effort medium",
                  prompt="@prompts/preflight-claude.md", retry_policy="none"]
   claude_down   [label="Claude did not answer", script="fidfab-walls down claude", output_schema="routing"]
-  codex         [label="Codex answers? (Codex terra)", class="codex terra verify",
-                 backend="acp", acp.command="fidfab-codex-acp --model terra --effort medium",
+  codex         [label="Codex answers? (Codex astra)", class="codex astra verify",
+                 backend="acp", acp.command="fidfab-codex-acp --model astra --effort medium",
                  prompt="@prompts/preflight-codex.md", retry_policy="none"]
   codex_down    [label="Codex did not answer", script="fidfab-walls down codex", output_schema="routing"]
   codex_seen    [label="Did Codex leave its answer?", script="fidfab-walls answered codex", output_schema="routing"]
