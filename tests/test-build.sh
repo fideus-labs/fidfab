@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # test-build.sh — host-side check that docker/build.sh passes the host's claude / codex
 # version to the build as a floor (">=<version>") unless the version is set by hand, and
-# that the Dockerfile quotes the specs that receive it, that PONYTAIL_REF reaches the build
-# when set, that a host git URL rewrite reaches the build only when it is safe to, and that
+# that the Dockerfile quotes the specs that receive it, that PONYTAIL_REF, the skills' refs and
+# SKILLS_CLI_VERSION reach the build when set, that the Dockerfile pins each ref to a full
+# commit and the skills CLI to a release, that its skills step runs the release
+# SKILLS_CLI_VERSION names and fails unless
+# the CLI installed each skill from the directory and the commit its ref names, that a host
+# git URL rewrite reaches the build only when it is safe to, and that
 # the target is the one asked for or else the one the host's NVIDIA driver calls for, that
 # --nvidia without a driver warns, and that an nvidia build says whether Fabro's sandboxes
 # get the GPUs; and that tests/test-image.sh runs an nvidia image under the NVIDIA runtime,
@@ -39,7 +43,7 @@ echo "${HOST_nvidia:?}"
 STUB
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" FIDFAB_TEST_LOG="$tmp/calls"
-unset CLAUDE_CODE_VERSION CODEX_VERSION PONYTAIL_REF HOST_nvidia HOST_runtime HOST_runtimes HOST_gpus IMAGE_target
+unset CLAUDE_CODE_VERSION CODEX_VERSION SKILLS_CLI_VERSION PONYTAIL_REF PLANNING_WITH_FILES_REF CODERABBIT_SKILLS_REF CLOUDFLARE_SECURITY_AUDIT_REF HOST_nvidia HOST_runtime HOST_runtimes HOST_gpus IMAGE_target
 export HOST_claude="2.1.325 (Claude Code)" HOST_codex="codex-cli 0.154.0"
 
 fail=0
@@ -56,15 +60,25 @@ check "explicit CLAUDE_CODE_VERSION wins" "CLAUDE_CODE_VERSION=latest CODEX_VERS
 HOST_claude="" docker/build.sh >/dev/null
 check "host claude prints no version -> no floor for it" "CODEX_VERSION=>=0.154.0 "
 
-# The ponytail plugin's ref is pinned in the Dockerfile; an override reaches the build.
-ref_check() { # name, expected PONYTAIL_REF build arg or "" for none
-  local got; got="$(grep -E '^PONYTAIL_REF=' "$FIDFAB_TEST_LOG.all" || true)"
-  if [[ "$got" == "$2" ]]; then echo "ok   $1"; else echo "FAIL $1: ${got:-no PONYTAIL_REF}"; fail=1; fi
+# The refs of the ponytail plugin and of the three skills are pinned in the Dockerfile, and
+# the skills CLI is its default; an override reaches the build.
+ref_check() { # name, variable, its expected build arg or "" for none
+  local got; got="$(grep -E "^$2=" "$FIDFAB_TEST_LOG.all" || true)"
+  if [[ "$got" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: ${got:-no $2}"; fail=1; fi
 }
+skill_refs=(PLANNING_WITH_FILES_REF CODERABBIT_SKILLS_REF CLOUDFLARE_SECURITY_AUDIT_REF)
 docker/build.sh >/dev/null
-ref_check "no PONYTAIL_REF -> the Dockerfile's pin" ""
+for var in PONYTAIL_REF "${skill_refs[@]}"; do ref_check "no $var -> the Dockerfile's pin" "$var" ""; done
+ref_check "no SKILLS_CLI_VERSION -> the Dockerfile's" SKILLS_CLI_VERSION ""
+SKILLS_CLI_VERSION=1.10.1 docker/build.sh >/dev/null
+ref_check "SKILLS_CLI_VERSION -> passed to the build" SKILLS_CLI_VERSION "SKILLS_CLI_VERSION=1.10.1"
 PONYTAIL_REF='DietrichGebert/ponytail#v5.3.3' docker/build.sh >/dev/null
-ref_check "PONYTAIL_REF -> passed to the build" "PONYTAIL_REF=DietrichGebert/ponytail#v5.3.3"
+ref_check "PONYTAIL_REF -> passed to the build" PONYTAIL_REF "PONYTAIL_REF=DietrichGebert/ponytail#v5.3.3"
+other_commit=cccccccccccccccccccccccccccccccccccccccc
+for var in "${skill_refs[@]}"; do
+  env "$var=OWNER/REPO/DIR#$other_commit" docker/build.sh >/dev/null
+  ref_check "$var -> passed to the build" "$var" "$var=OWNER/REPO/DIR#$other_commit"
+done
 
 # The target is --nvidia or --cpu, or else nvidia where nvidia-smi reports a driver. The
 # nvidia target takes the driver version along, for a torch that driver supports; without
@@ -225,5 +239,76 @@ if grep -qF 'for driver 418.39' "$tmp/step.err"; then echo "ok   nvidia step: dr
 else echo "FAIL nvidia step: driver too old -> error does not name the driver: $(cat "$tmp/step.err")"; fail=1; fi
 step_check "no driver -> PyPI's torch" "" cuda 0 "cocoindex-code[full]"
 step_check "CPU-only torch installed -> fails" "" cpu 1 "cocoindex-code[full]"
+
+# The skills and the ponytail plugin bring code that a stage runs (hooks, scripts), so the
+# Dockerfile installs each from a full commit: a branch or a tag can move.
+for var in "${skill_refs[@]}" PONYTAIL_REF; do
+  if grep -qE "^ARG $var=\"[^\"#]+#[0-9a-f]{40}\"\$" docker/Dockerfile; then echo "ok   Dockerfile pins $var to a commit"
+  else echo "FAIL Dockerfile does not pin $var to a full commit"; fail=1; fi
+done
+# The skills CLI fetches the skills and writes the lock file the step checks them against, so
+# the Dockerfile pins it to a release too.
+if grep -qE '^ARG SKILLS_CLI_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' docker/Dockerfile; then echo "ok   Dockerfile pins SKILLS_CLI_VERSION to a release"
+else echo "FAIL Dockerfile does not pin SKILLS_CLI_VERSION to a release: $(grep '^ARG SKILLS_CLI_VERSION' docker/Dockerfile)"; fail=1; fi
+# The skills step, run with a stubbed npx, which takes no release of the skills CLI but the one
+# SKILLS_CLI_VERSION names (the Dockerfile's default unless a case gives one; unquoted, a range
+# with a space would reach npx as two arguments).
+# The CLI records the repository, the SKILL.md and the commit it copied a skill from, and the
+# step fails unless they make up the skill's ref: for a CLI that does not take the ref's
+# commit or its directory, or installs nothing, and for a ref that names a branch, a tag or no
+# commit, all of which install whatever the name points at that day, or no directory, where
+# the CLI chooses among the repository's skills of that name (planning-with-files has
+# thirteen).
+awk '/^ARG CLOUDFLARE_SECURITY_AUDIT_REF=/{f=1} f&&/^RUN /{r=1} r{print} r&&!/\\$/{exit}' docker/Dockerfile \
+  | sed 's/^RUN //' > "$tmp/skills-step"
+mkdir -p "$tmp/skills/bin" "$tmp/skills/home/.agents"
+# npx -y skills@<SKILLS_CLI_VERSION> add OWNER/REPO[/DIR][#REF] --skill <name> ...: writes the
+# lock entry the CLI writes. Its commit is the ref's when that is a full one and the CLI takes
+# refs (STEP_cli is not ignores-ref), else the head of the default branch; its SKILL.md is the
+# one in DIR when the ref names it and the CLI takes it (STEP_cli is not ignores-dir), else
+# that of another skill of the name, as a CLI with another search order than 1.10.1's would
+# take. A CLI that skips a skill (STEP_cli=skips-<name>) exits 0 and writes nothing for it.
+cat > "$tmp/skills/bin/npx" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1 $2 $3 $5" == "-y skills@${SKILLS_CLI_VERSION:?} add --skill" && "$4" =~ ^([^/#]+/[^/#]+)(/([^#]+))?(#(.*))?$ ]] || exit 2
+[[ "${STEP_cli:-}" != "skips-$6" ]] || exit 0
+repo="${BASH_REMATCH[1]}" dir="${BASH_REMATCH[3]}" commit="${BASH_REMATCH[5]}"
+[[ -n "$dir" && "${STEP_cli:-}" != ignores-dir ]] || dir=".codex/skills/$6"
+[[ "$commit" =~ ^[0-9a-f]{40}$ && "${STEP_cli:-}" != ignores-ref ]] || commit=dddddddddddddddddddddddddddddddddddddddd
+lock="$(jq --arg skill "$6" --arg repo "$repo" --arg path "$dir/SKILL.md" --arg commit "$commit" \
+  '.skills[$skill] = {source: $repo, skillPath: $path, commit: $commit}' "$HOME/.agents/.skill-lock.json")" \
+  && printf '%s\n' "$lock" > "$HOME/.agents/.skill-lock.json"
+STUB
+printf '#!/usr/bin/env bash\n' > "$tmp/skills/bin/npm"
+chmod +x "$tmp/skills/bin/"*
+# As for the nvidia step, the PATH holds the stubs and only the real commands the step needs.
+ln -s "$(command -v bash)" "$tmp/skills/bin/bash"
+ln -s "$(command -v jq)" "$tmp/skills/bin/jq"
+mapfile -t pins < <(sed -n -e 's/^ARG \([A-Z_]*_REF\)="\(.*#.*\)"$/\1=\2/p' -e 's/^ARG \(SKILLS_CLI_VERSION=.*\)$/\1/p' docker/Dockerfile)
+skills_step_check() { # name, expected exit, text the step's stderr has or "" for none at all, VAR=value over the Dockerfile's...
+  local name="$1" want="$2" has="$3" status=0 err; shift 3
+  echo '{"skills":{}}' > "$tmp/skills/home/.agents/.skill-lock.json"
+  env "${pins[@]}" "$@" HOME="$tmp/skills/home" PATH="$tmp/skills/bin" \
+    "$tmp/skills/bin/bash" -o pipefail -c "$(cat "$tmp/skills-step")" >/dev/null 2>"$tmp/step.err" || status=$?
+  err="$(cat "$tmp/step.err")"
+  if [[ "$status" == "$want" && "$err" == *"$has"* && ( -n "$has" || -z "$err" ) ]]; then echo "ok   skills step: $name"
+  else echo "FAIL skills step: $name: exit $status; $err"; fail=1; fi
+}
+skills_step_check "the Dockerfile's pins -> installed from those directories and commits" 0 ""
+if [[ "$(jq -r '.skills | keys | join(" ")' "$tmp/skills/home/.agents/.skill-lock.json")" == "code-review planning-with-files security-audit" ]]; then
+  echo "ok   skills step: installs the three skills"; else echo "FAIL skills step: installed $(cat "$tmp/skills/home/.agents/.skill-lock.json")"; fail=1; fi
+skills_step_check "a SKILLS_CLI_VERSION range -> npx runs it, quoted" 0 "" 'SKILLS_CLI_VERSION=>=1.10.1 <2'
+skills_step_check "a CLI that ignores the ref -> fails, naming the commit it installed" 1 "skills/code-review#dddddddd" STEP_cli=ignores-ref
+skills_step_check "a CLI that ignores the directory -> fails, naming the one it installed" 1 \
+  "planning-with-files OthmanAdi/planning-with-files/.codex/skills/planning-with-files#" STEP_cli=ignores-dir
+skills_step_check "a CLI that installs no security-audit -> fails, naming it" 1 "security-audit not installed" \
+  STEP_cli=skips-security-audit
+skills_step_check "a ref that names a tag -> fails, naming the ref" 1 "skills/planning-with-files#v3.29.4" \
+  PLANNING_WITH_FILES_REF='OthmanAdi/planning-with-files/skills/planning-with-files#v3.29.4'
+skills_step_check "a ref without a commit -> fails, naming the ref" 1 $'security-audit cloudflare/security-audit-skill/skills/security-audit\n' \
+  CLOUDFLARE_SECURITY_AUDIT_REF=cloudflare/security-audit-skill/skills/security-audit
+skills_step_check "a ref without the directory -> fails, naming the ref" 1 \
+  "planning-with-files OthmanAdi/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1" \
+  PLANNING_WITH_FILES_REF=OthmanAdi/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1
 
 exit "$fail"

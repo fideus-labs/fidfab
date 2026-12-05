@@ -39,6 +39,10 @@ report="$(
   ver "docker cli"        docker --version
   printf '%-22s %s\n' "skills (claude)" "$(ls "$HOME/.claude/skills" 2>/dev/null | tr '\n' ' ')"
   printf '%-22s %s\n' "skills (codex)"  "$(ls "$HOME/.agents/skills" 2>/dev/null | tr '\n' ' ')"
+  # The commit the skills CLI copied each skill from (its lock file) says which code the
+  # skill's hooks and scripts run.
+  ver "skills (commits)"  jq -er '[.skills | to_entries[] | "\(.key) @ \(.value.commit // "?" | .[0:12])"]
+    | join(", ") | select(. != "")' "$HOME/.agents/.skill-lock.json"
   # Read from the file: `claude plugin list` is a start of Claude Code, which writes a machine
   # and a user ID to ~/.claude.json, and this runs while the image is built. The version and
   # commit say which code the plugin's hooks run.

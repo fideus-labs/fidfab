@@ -71,6 +71,124 @@ check test -f "$HOME/.claude/skills/planning-with-files/SKILL.md"
 check test -f "$HOME/.claude/skills/code-review/SKILL.md"
 check test -f "$HOME/.claude/skills/security-audit/SKILL.md"
 check test -f "$HOME/.agents/skills/planning-with-files/SKILL.md"
+# The skills are pinned to a commit each (the *_REF arguments in the Dockerfile, whose step
+# fails unless the skills CLI recorded those directories and commits); fidfab-doctor names
+# the commits.
+check bash -c 'out="$(fidfab-doctor)"; for s in planning-with-files code-review security-audit; do
+  grep -Eq "^skills \(commits\) .*\b$s @ [0-9a-f]{12}\b" <<<"$out" || exit 1; done'
+# A skill is more than Markdown: its SKILL.md can register hooks, which Claude Code runs in a
+# session that has loaded the skill, its text can hold commands that Claude Code runs as it
+# loads the skill (a `!` before a command in backticks, or a fenced block opened with ```!),
+# and it can ship scripts for the agent to run, all with the stage's credentials. skill_runs
+# <skill> prints the three on one line: the events of the `hooks:` in the SKILL.md's
+# frontmatter, every key at its first indent whatever follows the colon, and `inline-shell`
+# where the SKILL.md has a `!` beside a backtick (crude on purpose: a false alarm is a reason
+# to read the commit), then the kinds of file that are not Markdown, each a directory and an
+# extension. It reads a block mapping of plain or quoted keys indented with spaces, and says
+# `unreadable` for anything else: hooks it finds no event in, a first line that is not ---
+# (Claude Code takes one with any Unicode space after it, or a byte-order mark before it), a
+# line at the left margin that is no such key, an indented line before the first key, anything
+# but a comment after the colon of the `hooks` key (a flow mapping it opens can go on over
+# indented lines, an anchor or a tag), a second `hooks` key (Claude Code takes the last), a tab
+# in an indentation or a lone CR (a YAML line break, not an awk one). An event or a kind not
+# known here fails, and so does a command, so that a commit that adds one is read before the
+# image takes it.
+skill_runs() {
+  local dir="$HOME/.claude/skills/$1"
+  { awk '/\r./ || NR == 1 && !/^---[[:space:]]*$/ { bad = 1 }
+    /^---[[:space:]]*$/ { if (++n == 2) exit; next }
+    n != 1 || /^[[:space:]]*(#|$)/ { next }
+    /^([A-Za-z0-9_][A-Za-z0-9_.-]*|"[^"\\]*"|\047[^\047]*\047)[[:space:]]*:([[:space:]]|$)/ {
+      keys = 1; hooks = /^["\047]?hooks["\047]?[[:space:]]*:/
+      if (hooks) { if (seen || !/^["\047]?hooks["\047]?[[:space:]]*:[[:space:]]*(#.*)?$/) bad = 1; seen = 1 }; next }
+    !keys || !/^ / || /^ *\t/ { bad = 1; next }
+    hooks && match($0, /^ +/) { if (!ind) ind = RLENGTH
+      if (RLENGTH == ind) { sub(/^ +/, ""); sub(/[[:space:]]*:.*$/, ""); gsub(/["\047]/, ""); print; events++ } }
+    END { if (bad || seen && !events) print "unreadable" }' "$dir/SKILL.md"
+    if LC_ALL=C grep -qF -e '!`' -e '`!' "$dir/SKILL.md"; then echo inline-shell; fi
+  } | LC_ALL=C sort | tr '\n' ' '
+  printf '| '
+  (cd "$dir" && find . -type f ! -name '*.md' | sed -E 's|^\./||; s|[^/]*\.([^./]*)$|*.\1|' | LC_ALL=C sort -u | tr '\n' ' ')
+}
+# These three are all the skills: Claude Code would load one that a later step or the skills
+# CLI added, its hooks and commands read by nothing below.
+check test "$(ls -A "$HOME/.claude/skills" | tr '\n' ' ')" = "code-review planning-with-files security-audit "
+# planning-with-files: the hooks run its scripts/skill-hook.sh --event=<event>, which answers
+# with nothing where the working directory has no plan of its own (fidfab's are under
+# docs/plans/).
+check test "$(skill_runs planning-with-files)" = "PostToolUse PreCompact PreToolUse Stop UserPromptSubmit | evals/*.yaml scripts/*.ps1 scripts/*.py scripts/*.sh "
+check test "$(grep -o -- '--event=[a-z]*' "$HOME/.claude/skills/planning-with-files/SKILL.md" | LC_ALL=C sort -u | tr '\n' ' ')" \
+  = "--event=posttool --event=precompact --event=pretool --event=stop --event=userprompt "
+# pwf_hook_output <event> [plan]: runs skill-hook.sh for the event in a scratch directory, which
+# is also its HOME, with a hook's input and a task_plan.md there if asked; prints its output and
+# the files it left, and fails if it fails.
+pwf_hook_output() {
+  local dir rc=0
+  dir="$(mktemp -d)"
+  if [[ -n "${2:-}" ]]; then echo '# Plan' > "$dir/task_plan.md"; fi
+  (cd "$dir" && env -u XDG_CACHE_HOME HOME="$dir" sh "$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh" \
+    --event="$1" <<<'{"session_id":"s","prompt_id":"p","prompt":"Goal: add a stage"}') || rc=1
+  ls -A "$dir"; rm -rf "$dir"; return "$rc"
+}
+pwf_hook_silent() { local out; out="$(pwf_hook_output "$1")" && [[ -z "$out" ]]; }
+pwf_hook_active() { local out; out="$(pwf_hook_output userprompt plan)" && [[ "$out" == *"ACTIVE PLAN"* ]]; }
+for event in userprompt pretool posttool stop precompact; do check pwf_hook_silent "$event"; done
+check pwf_hook_active
+check test "$(skill_runs code-review)" = "| "
+# security-audit: the validators the audit runs with node, their tests and a JSON schema.
+check test "$(skill_runs security-audit)" = "| *.cjs *.json "
+# Codex has the same files.
+check diff -r "$HOME/.claude/skills" "$HOME/.agents/skills"
+# skill_runs itself, on made-up skills: hooks in a form it cannot read (flow style) are
+# `unreadable`, so they fail a check above rather than pass as none; an event is read whatever
+# follows its colon, quoted (either quote, the `hooks` key too), and after a comment line at the
+# left margin, all valid YAML; and a `hooks:` after the frontmatter, in the skill's text, is not
+# one.
+skill_fixtures="$(mktemp -d)"
+mkdir -p "$skill_fixtures/.claude/skills/"{flow,forms,quoted,body}
+printf -- '---\nname: flow\nhooks: { Stop: [] }\n---\n' > "$skill_fixtures/.claude/skills/flow/SKILL.md"
+printf -- '---\nname: forms\nhooks:\n  PreToolUse:\n    - hooks: []\n# a comment\n\n  SessionStart: [{hooks: []}]\n  Stop: # a comment\n    - hooks: []\n  "Notification":\n    - hooks: []\n---\n' \
+  > "$skill_fixtures/.claude/skills/forms/SKILL.md"
+printf -- "---\nname: quoted\n'hooks':\n  'Stop':\n    - hooks: []\n---\n" > "$skill_fixtures/.claude/skills/quoted/SKILL.md"
+printf -- '---\nname: body\n---\nhooks:\n  Stop:\n' > "$skill_fixtures/.claude/skills/body/SKILL.md"
+check test "$(HOME="$skill_fixtures" skill_runs flow)" = "unreadable | "
+check test "$(HOME="$skill_fixtures" skill_runs forms)" = "Notification PreToolUse SessionStart Stop | "
+check test "$(HOME="$skill_fixtures" skill_runs quoted)" = "Stop | "
+check test "$(HOME="$skill_fixtures" skill_runs body)" = "| "
+# Claude Code reads a Stop hook from each of these (the skill's runs in `claude plugin validate
+# --json`, Claude Code 2.1.336), whose lines are not the ones skill_runs reads; it says
+# `unreadable` for each: a flow root, an explicit, tagged, merge or escaped key, an indented
+# root, a flow mapping that the `hooks` key opens and indented lines go on with (one event on the
+# key's line and one after, or all after), a second `hooks` key after one in the block form, an
+# event indented with a tab, a lone CR, a byte-order mark and a no-break space after the opening
+# --- (whose skill's text an awk that missed the opener would read as frontmatter).
+skill_stop='[{hooks: [{type: command, command: "true"}]}]'
+skill_unreadable() { [[ "$(HOME="$skill_fixtures" skill_runs "$1")" == *unreadable* ]]; }
+skill_fixture() { mkdir -p "$skill_fixtures/.claude/skills/$1"; cat > "$skill_fixtures/.claude/skills/$1/SKILL.md"; }
+printf -- '---\n{name: root, hooks: {Stop: %s}}\n---\n' "$skill_stop" | skill_fixture root
+printf -- '---\nname: explicit\n? hooks\n: {Stop: %s}\n---\n' "$skill_stop" | skill_fixture explicit
+printf -- '---\nname: tagged\n!!str hooks:\n  Stop: %s\n---\n' "$skill_stop" | skill_fixture tagged
+printf -- '---\nname: merge\n<<: {hooks: {Stop: %s}}\n---\n' "$skill_stop" | skill_fixture merge
+printf -- '---\nname: escaped\n"hook\\x73":\n  Stop: %s\n---\n' "$skill_stop" | skill_fixture escaped
+printf -- '---\n  name: indented\n  hooks:\n    Stop: %s\n---\n' "$skill_stop" | skill_fixture indented
+printf -- '---\nname: flowkey\nhooks: {SessionStart: %s,\n  Stop: %s}\n---\n' "$skill_stop" "$skill_stop" | skill_fixture flowkey
+printf -- '---\nname: flowlines\nhooks: {\n  Stop: %s, SessionStart: %s }\n---\n' "$skill_stop" "$skill_stop" | skill_fixture flowlines
+printf -- '---\nname: twice\nhooks:\n  PreToolUse: %s\nhooks: {Stop: %s}\n---\n' "$skill_stop" "$skill_stop" | skill_fixture twice
+printf -- '---\nname: tab\nhooks:\n  PreToolUse: %s\n\tStop: %s\n---\n' "$skill_stop" "$skill_stop" | skill_fixture tab
+printf -- '---\nname: cr\rhooks:\r  Stop: %s\n---\n' "$skill_stop" | skill_fixture cr
+printf -- '\xef\xbb\xbf---\nname: bom\nhooks:\n  Stop: %s\n---\n# A rule\n---\n' "$skill_stop" | skill_fixture bom
+printf -- '---\xc2\xa0\nname: nbsp\nhooks:\n  Stop: %s\n---\n# A rule\n\nNote: a line like a key.\n' "$skill_stop" | skill_fixture nbsp
+for s in root explicit tagged merge escaped indented flowkey flowlines twice tab cr bom nbsp; do check skill_unreadable "$s"; done
+# Claude Code runs the command of each of these as it loads the skill (`runs.inlineShell` of the
+# validator): an inline one and a fenced block.
+printf -- '---\nname: inline\n---\nToday: !`date`\n' | skill_fixture inline
+printf -- '---\nname: block\n---\n```!\ndate\n```\n' | skill_fixture block
+for s in inline block; do check test "$(HOME="$skill_fixtures" skill_runs "$s")" = "inline-shell | "; done
+rm -rf "$skill_fixtures"
+# fidfab-doctor says MISSING for the skills' commits where the lock file is gone or empty.
+check bash -c 'h="$(mktemp -d)"; mkdir -p "$h/.agents"; echo "{\"skills\":{}}" > "$h/.agents/.skill-lock.json";
+  HOME="$h" fidfab-doctor | grep -Eq "^skills \(commits\) +MISSING$" && rm "$h/.agents/.skill-lock.json" &&
+  HOME="$h" fidfab-doctor | grep -Eq "^skills \(commits\) +MISSING$"; s=$?; rm -rf "$h"; exit $s'
 check test -f "$HOME/.claude/settings.json"
 check test -f "$HOME/.codex/config.toml"
 check grep -q serena "$HOME/.claude.json"
