@@ -4,7 +4,9 @@
 # Usage: fidfab-warm-cache <repo-dir>
 #
 # Best effort: each ecosystem step is skipped when its manifest is absent and
-# failures never break the image build.
+# failures never break the image build. The Dockerfile copies this file ahead of
+# the rest of docker/rootfs, which the image gets after the warm build: it runs and
+# reads nothing else of docker/rootfs (tests/test-build.sh checks).
 set -uo pipefail
 repo="${1:?repo dir}"
 cd "$repo" || exit 1

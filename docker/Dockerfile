@@ -136,34 +136,14 @@ RUN curl -fsSL https://vite.plus | bash
 # fallback-bin (node/npm shims) is left off PATH so the system Node stays first.
 ENV PATH="/root/.local/share/vite-plus/bin:/root/.local/bin:${PATH}"
 
-# ---------------------------------------------------------------------------
-# Agents: Claude Code, Codex, and their ACP adapters
-# ---------------------------------------------------------------------------
-# npm 12 blocks install scripts that are not allowlisted. Claude Code's
-# postinstall links its platform-native binary; without it `claude` is a stub.
-ARG CLAUDE_CODE_VERSION=latest
-ARG CODEX_VERSION=latest
-ARG CLAUDE_AGENT_ACP_VERSION=latest
-ARG CODEX_ACP_VERSION=latest
-# The first two are quoted because build.sh passes a range (">=<host version>"):
-# unquoted, the shell takes ">" as a redirection and npm quietly installs latest.
-RUN npm install -g --allow-scripts=@anthropic-ai/claude-code \
-        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
-        "@openai/codex@${CODEX_VERSION}" \
-        @agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION} \
-        @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION} \
-    && npm cache clean --force
-
-# Claude Code: settings (bypass permissions inside the sandbox, Serena hooks)
-# and onboarding state; Codex: config (no approvals inside the sandbox).
-COPY docker/config/claude-settings.json /root/.claude/settings.json
-COPY docker/config/claude.json          /root/.claude.json
-COPY docker/config/codex-config.toml    /root/.codex/config.toml
-ENV CODEX_HOME=/root/.codex
+# The agents themselves (Claude Code, Codex, their ACP adapters) are installed in the last
+# stage, below the tools that follow here: see there.
 
 # ---------------------------------------------------------------------------
 # CodeRabbit CLI (https://docs.coderabbit.ai/cli)
 # ---------------------------------------------------------------------------
+# The installer uses no agent: its two prompts, to sign in and to set up CodeRabbit's
+# skills, need a terminal, which a build does not have (install.sh read on 2026-12-07).
 RUN curl -fsSL https://cli.coderabbit.ai/install.sh | sh \
     && ln -sf /root/.local/bin/coderabbit /usr/local/bin/coderabbit \
     && ln -sf /root/.local/bin/coderabbit /usr/local/bin/cr
@@ -172,8 +152,11 @@ RUN curl -fsSL https://cli.coderabbit.ai/install.sh | sh \
 # Serena (semantic code tooling for Claude) and cocoindex-code (code index for Codex)
 # ---------------------------------------------------------------------------
 # Both are installed as uv tools so no network access is needed when a stage
-# starts them. Serena is registered with Claude Code at user scope
-# (~/.claude.json) and cocoindex-code (`ccc`) with Codex (~/.codex/config.toml).
+# starts them. Neither install uses its agent: the agents' config files, copied in the last
+# stage, register Serena with Claude Code at user scope (~/.claude.json) and cocoindex-code
+# (`ccc`) with Codex (~/.codex/config.toml). `serena init` writes Serena's own config
+# (~/.serena) and, where it finds a claude or a codex, only prints the `serena setup`
+# command for it (Serena 2.1.0).
 RUN uv tool install -p 3.13 serena-agent \
     && ln -sf /root/.local/bin/serena /usr/local/bin/serena \
     && serena init
@@ -244,6 +227,40 @@ FROM target-${FIDFAB_TARGET}
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # MCP servers can be slow to start on first use inside a fresh sandbox.
 ENV MCP_TIMEOUT=60000
+
+# ---------------------------------------------------------------------------
+# Agents: Claude Code, Codex, and their ACP adapters
+# ---------------------------------------------------------------------------
+# In the last stage, below everything that is installed without an agent: docker/build.sh
+# passes the host's claude and codex versions as floors, so this layer and every layer after
+# it are rebuilt whenever the host's agents have moved on, which is often. The toolchains,
+# the CodeRabbit CLI, Serena and cocoindex-code with its torch (gigabytes of download) are
+# above it and stay cached. What is installed for an agent comes after: the skills, and the
+# ponytail plugin, which needs one (Claude Code installs it, and its step keeps the
+# ~/.claude.json copied below). tests/test-build.sh holds that order, the skills' place aside:
+# their install uses neither agent (skills CLI 1.10.1, given -a, writes ~/.claude/skills and
+# ~/.agents/skills).
+# npm 12 blocks install scripts that are not allowlisted. Claude Code's
+# postinstall links its platform-native binary; without it `claude` is a stub.
+ARG CLAUDE_CODE_VERSION=latest
+ARG CODEX_VERSION=latest
+ARG CLAUDE_AGENT_ACP_VERSION=latest
+ARG CODEX_ACP_VERSION=latest
+# The first two are quoted because build.sh passes a range (">=<host version>"):
+# unquoted, the shell takes ">" as a redirection and npm quietly installs latest.
+RUN npm install -g --allow-scripts=@anthropic-ai/claude-code \
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "@openai/codex@${CODEX_VERSION}" \
+        @agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION} \
+        @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION} \
+    && npm cache clean --force
+
+# Claude Code: settings (bypass permissions inside the sandbox, Serena hooks)
+# and onboarding state; Codex: config (no approvals inside the sandbox).
+COPY docker/config/claude-settings.json /root/.claude/settings.json
+COPY docker/config/claude.json          /root/.claude.json
+COPY docker/config/codex-config.toml    /root/.codex/config.toml
+ENV CODEX_HOME=/root/.codex
 
 # ---------------------------------------------------------------------------
 # Agent skills (portable SKILL.md packages via the skills CLI)
@@ -324,14 +341,15 @@ RUN cp /root/.claude.json /tmp/claude.json \
 ENV PONYTAIL_DEFAULT_MODE=off
 
 # ---------------------------------------------------------------------------
-# fidfab helper scripts
-# ---------------------------------------------------------------------------
-COPY docker/rootfs/ /
-RUN chmod +x /usr/local/bin/fidfab-* /usr/local/bin/gh
-
-# ---------------------------------------------------------------------------
 # Built-in clone of the target repository with warmed caches
 # ---------------------------------------------------------------------------
+# Of docker/rootfs, only what the clone and the warm build below run is copied ahead of
+# them: GitHub's host keys, which an SSH clone checks, and fidfab-warm-cache. The rest is
+# copied after the warm build, so that an edit to any other helper does not redo it (a full
+# build, for a Rust repository); an edit to one of these two files does. The chmod of the
+# helpers comes after it as well, hence --chmod here. tests/test-build.sh holds this order.
+COPY docker/rootfs/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts
+COPY --chmod=0755 docker/rootfs/usr/local/bin/fidfab-warm-cache /usr/local/bin/fidfab-warm-cache
 # The repository this image is specialised for. The clone is used as a warm
 # cache (compiled artefacts, pixi environments, node_modules) and as a
 # `git clone --reference` source when Fabro does not clone the repo itself.
@@ -360,6 +378,14 @@ RUN --mount=type=ssh \
         echo "TARGET_REPO_URL not set; building a generic fidfab image"; \
     fi
 RUN if [ -n "${TARGET_REPO_URL}" ]; then fidfab-warm-cache ${FIDFAB_REPO}; fi
+
+# ---------------------------------------------------------------------------
+# fidfab helper scripts
+# ---------------------------------------------------------------------------
+# All of docker/rootfs, the two files copied above included. Below the warm build (see
+# there), and above the manifest step, which runs one of the helpers.
+COPY docker/rootfs/ /
+RUN chmod +x /usr/local/bin/fidfab-* /usr/local/bin/gh
 
 # Record what was built for `fidfab-doctor` and the tests.
 RUN fidfab-doctor --write-manifest ${FIDFAB_HOME}/manifest.json || true
