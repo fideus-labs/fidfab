@@ -39,7 +39,9 @@ components.
    `.fidfab/` as it was then ([Forks](#forks)).
 4. opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites the title and
    body from the actual diff and task context.
-5. A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
+5. The pull request gets the label `steward-in-progress`, which stays on until the history
+   rewrite is over ([The steward-in-progress label](#the-steward-in-progress-label)).
+   A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
    waits and repeats until the PR is quiet and green. The wait (`fidfab-pr-wait`) ends when a
    review is submitted, the PR gets a merge conflict, or a check suite completes and a check
    has failed or none is left pending, and after three hours at the latest, which is when a
@@ -55,7 +57,8 @@ components.
 6. When the steward leaves the PR green and quiet, opus rewrites the branch's commits (Fabro's
    per-stage checkpoints and the fixes made along the way) into logically related commits with
    meaningful messages, without changing the code, and force-pushes the pull request branch
-   ([Commit history](#commit-history)).
+   ([Commit history](#commit-history)). Then the label comes off, also when the history was
+   left as it was.
 
 The models, effort levels, and tools for each step are declared in the DOT graphs under
 `.fabro/workflows/` and the components under `components/`; the prompts are plain Markdown
@@ -298,6 +301,53 @@ What it leaves behind:
   loop has ended, so the run does not wait for them.
 - The per-stage checkpoints are no longer on the branch on GitHub, which Fabro reads to fork
   or rewind a run, so going back to an earlier stage of that run may no longer work.
+
+### The steward-in-progress label
+
+A pull request a run is still at work on carries the label `steward-in-progress`. The
+steward's first stage puts it on, right after the pull request is opened
+(`fidfab-pr-label add`), and the stage after the history rewrite takes it off
+(`fidfab-pr-label remove`). In between the run pushes to the branch (a checkpoint after every
+stage, the steward's fixes) and at the end force-pushes the rewritten history, so a pull
+request with the label is not yet one to merge or to build on. One without it is not
+therefore one to merge: the label's removal says only that the run is through with the
+branch, not that the checks are green or that the rewrite kept the reviewed code. It also
+comes off when the steward stopped short of green and quiet and when you acknowledged the
+alarm of a rewrite that did not verify, and the head of the branch still moves for some
+seconds after it comes off (below). Whatever merges or builds on the label's removal, such as
+a workflow on `unlabeled`, should wait for the end of the run and still go by the checks and
+the reviews, as it would without the label.
+`gh pr list --label steward-in-progress` lists them.
+
+- A repository without the label gets it, yellow and with a description. One of that name
+  you created yourself is used as it is, with your colour and description, in whatever case
+  you wrote it: GitHub tells labels apart without regard to case.
+- The label comes off on every way through the history rewrite: when the history was
+  rewritten, when it was left as it was (the steward did not end green and quiet, or nothing
+  could be recorded), and when you acknowledged the alarm of a rewrite that did not verify.
+  The run is then through with the pull request, except that Fabro still pushes the empty
+  checkpoints of its last stages and the `run_complete` hook takes them off again
+  ([Commit history](#commit-history)): the head of the branch moves for a moment longer, the
+  code and the rewritten commits do not.
+- A run that fails or is cancelled in between leaves the label on, and the pull request is
+  indeed unfinished. `fabro rewind`, which goes on as the same run, takes it off when it gets
+  to the end. `fabro fork` does not: the fork is a new run on a branch of its own
+  (`fabro/run/<its id>`), and the stages find the pull request by the branch, so it does not
+  see the one the run it was forked from opened, and its `fidfab-pr-label remove` finds no
+  pull request and succeeds (or fails, in a fork that starts after the history rewrite was
+  recorded on the branch of the run it was forked from). If you finish the pull request
+  yourself or in a fork, remove the label with
+  `gh pr edit <number> --remove-label steward-in-progress`.
+- The label is a notice: no stage reads it. GitHub is asked three times, 10 s apart, each
+  time with the labels read afresh. One that cannot be set or removed (a token that may not
+  label, an image built before `fidfab-pr-label`, GitHub failing all three times, a rewrite
+  that stopped mid-rebase and left HEAD detached, or one that left it on another branch than
+  the one `fidfab-history-tree record` wrote down, whose pull request gh would read instead)
+  fails its stage, which the run shows, and the run goes on.
+- GitHub sends `labeled` and `unlabeled` events for the two stages. Workflows that run on
+  `pull_request` without listing activity types do not run on them; one that lists them
+  gets a run from each.
+- The label stays in the repository when it is on no pull request.
 
 ### Interactive Claude Code session first, then the factory
 

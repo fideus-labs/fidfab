@@ -7,6 +7,9 @@
 # It looks again while a head pushed moments ago has no checks, which would read as done.
 # fidfab-pr-wait ends the steward's wait on a pull request event, three hours at most, and sleeps
 # an hour where the event stream is not to be had. The wait node reads the status after it.
+# fidfab-pr-label puts the steward-in-progress label on the pull request, as the steward's first
+# stage, and takes it off; neither a missing pull request nor a label already there fails it,
+# and a call GitHub fails is made again, after the labels are read afresh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD" bin="$PWD/docker/rootfs/usr/local/bin"
@@ -29,13 +32,34 @@ case "$*" in
     (( $(wc -l < "$FIX/checks") > ${GH_CHECKS_PENDING:-0} )) && exec cat "$FIX/pr.json"
     cat "${CHECKS:-$FIX/checks-pending.json}" ;;
   "pr view"*)
+    echo view >> "$FIX/views"   # each read, a line, whatever gh answers
     [[ -z "${GH_NO_PR:-}" ]] || { echo 'no pull requests found for branch "feature"' >&2; exit 1; }
     [[ -z "${GH_FAIL_PR:-}" ]] || { echo 'GraphQL: Resource not accessible by personal access token' >&2; exit 1; }
     # $PR_LATER, if set, for each read after the first since the test removed $FIX/views.
-    echo view >> "$FIX/views"
     if [[ -n "${PR_LATER:-}" ]] && (( $(wc -l < "$FIX/views") > 1 )); then exec cat "$PR_LATER"; fi
     cat "${PR:-$FIX/pr.json}" ;;
   "repo view"*) echo o/r ;;
+  # fidfab-pr-label: each call is a line of $FIX/labels. The repository has the label already
+  # with $GH_LABEL_EXISTS (as $GH_LABEL_EXISTS names it, when not 1), and may not create one
+  # with $GH_FAIL_CREATE; GitHub refuses to put it on or take it off with $GH_FAIL_LABEL, and
+  # answers the first such call with a 502 with $GH_FLAKY.
+  "label create "*)
+    echo "$*" >> "$FIX/labels"
+    [[ -z "${GH_FAIL_CREATE:-}" ]] || { echo 'HTTP 403: Resource not accessible by integration' >&2; exit 1; }
+    [[ -z "${GH_LABEL_EXISTS:-}" ]] || { echo "label with name \"$3\" already exists; use \`--force\` to update its color and description" >&2; exit 1; } ;;
+  # The repository's label by its name, as GitHub answers: whatever its case, else a 404 whose
+  # body gh prints to stdout.
+  "api repos/{owner}/{repo}/labels/"*)
+    echo "$*" >> "$FIX/labels"
+    n="${GH_LABEL_EXISTS/#1/steward-in-progress}" asked="${2##*/}"
+    if [[ -n "$n" && "${n,,}" == "${asked,,}" ]]; then jq -n --arg n "$n" '{name: $n, description: "described"}'
+    else echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/labels#get-a-label","status":"404"}'
+      echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi ;;
+  "api --method "*"/labels"*)
+    [[ -z "${GH_FAIL_LABEL:-}" ]] || { echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1; }
+    echo "$*" >> "$FIX/labels"
+    [[ -z "${GH_FLAKY:-}" || -e "$FIX/flaked" ]] || { : > "$FIX/flaked"; echo 'gh: HTTP 502: Bad Gateway' >&2; exit 1; }
+    echo '[{"name": "steward-in-progress"}]' ;;
   *resolveReviewThread*) echo "resolve $t" >> "$FIX/calls" ;;
   *addPullRequestReviewThreadReply*)
     n=$(( $(grep -c '^reply' "$FIX/calls") + 1 ))
@@ -317,5 +341,112 @@ check "the wait node outlasts the helper's three hours" test "$((${minutes:-0} *
 check "a wait that fails still leads to the status" grep -q '^ *wait *-> status *\[condition="outcome=failed"\]' "$root/components/pr-steward.fabro"
 check "a failed steward waits its plain hour"       grep -q '^ *steward -> backoff *\[condition="outcome=failed"\]' "$root/components/pr-steward.fabro"
 check "... an insulator that leads to the status"   test "$(grep -c -e '^ *backoff *\[.*shape=insulator, duration="60m"' -e '^ *backoff -> status$' "$root/components/pr-steward.fabro")" = 2
+
+# fidfab-pr-label: the steward's first stage puts the steward-in-progress label on the pull
+# request, and the stage after the history rewrite takes it off (tests/test-logical-commits.sh
+# has that graph). $FIX/labels holds what the helper asked of GitHub, a call a line; sleep is
+# stubbed, $FIX/slept holds the seconds of a try again.
+jq '.labels = [{name: "bug"}, {name: "steward-in-progress"}]' "$FIX/pr.json" > "$FIX/labelled.json"
+jq '.labels = [{name: "Steward-In-Progress"}]' "$FIX/pr.json" > "$FIX/labelled-otherwise.json"
+jq '.labels = [{name: "not-steward-in-progress"}]' "$FIX/pr.json" > "$FIX/labelled-other.json"
+add='api --method POST repos/{owner}/{repo}/issues/7/labels -f labels[]=steward-in-progress'
+remove='api --method DELETE repos/{owner}/{repo}/issues/7/labels/steward-in-progress'
+lookup='api repos/{owner}/{repo}/labels/steward-in-progress'   # the repository's label, by name
+l="$tmp/label"
+pr_label() { local cmd="$1"; shift; : > "$FIX/labels"; rm -f "$FIX"/{views,slept,flaked}
+  env PATH="$tmp/nosleep:$PATH" "$@" fidfab-pr-label "$cmd" > "$l" 2>&1; }
+asked() { [[ "$(cat "$FIX/labels")" == "$1" ]]; }   # all the helper asked of GitHub
+check "add labels the pull request of the branch"   pr_label add
+check "... through its issue's labels"              test "$(tail -n1 "$FIX/labels")" = "$add"
+check "... having created the label, described"     grep -q '^label create steward-in-progress .*--description fidfab is still at work' <(head -n1 "$FIX/labels")
+check "... in two calls"                            test "$(wc -l < "$FIX/labels")" = 2
+check "... and says so, without GitHub's answer"    test "$(cat "$l")" = 'PR #7 labelled steward-in-progress'
+check "a repository that has the label: added too"  pr_label add GH_LABEL_EXISTS=1
+check "... all the same"                            test "$(tail -n1 "$FIX/labels")" = "$add"
+check "... having looked it up by its name"         grep -qxF "$lookup" "$FIX/labels"
+check "... whatever its case"                       pr_label add GH_LABEL_EXISTS=Steward-In-Progress
+check "... the same"                                test "$(tail -n1 "$FIX/labels")" = "$add"
+# A create that failed otherwise: the add would create the label grey, without a description.
+check "a label the repository cannot get fails"     not pr_label add GH_FAIL_CREATE=1
+check "... with gh's error"                         grep -qF 'HTTP 403' "$l"
+check "... and is never added undescribed"          not grep -qF "$add" "$FIX/labels"
+check "... after three tries, 10 s apart"           test "$(grep -c '^label create' "$FIX/labels")" = 3 -a "$(cat "$FIX/slept")" = 10
+check "a create refused, the label there: added"    pr_label add GH_FAIL_CREATE=1 GH_LABEL_EXISTS=1
+check "... once"                                    test "$(tail -n1 "$FIX/labels")" = "$add" -a ! -e "$FIX/slept"
+check "another label is not this one"               pr_label add PR="$FIX/labelled-other.json"
+check "... the pull request gets it"                test "$(tail -n1 "$FIX/labels")" = "$add"
+check "a label already on is left alone"            pr_label add PR="$FIX/labelled.json"
+check "... nothing is asked of GitHub"              asked ""
+check "... whatever its case"                       pr_label add PR="$FIX/labelled-otherwise.json"
+check "... nothing is asked then either"            asked ""
+check "remove takes the label off"                  pr_label remove PR="$FIX/labelled.json"
+check "... and does nothing else"                   asked "$remove"
+check "... and says so"                             test "$(cat "$l")" = 'PR #7 no longer labelled steward-in-progress'
+check "... by the name the pull request has"        pr_label remove PR="$FIX/labelled-otherwise.json"
+check "... whatever its case"                       asked "${remove%/*}/Steward-In-Progress"
+check "no label on the pull request: none removed"  pr_label remove
+check "... nothing is asked of GitHub"              asked ""
+check "... nor for another label"                   pr_label remove PR="$FIX/labelled-other.json"
+check "... which stays"                             asked ""
+check "no pull request: nothing to label"           pr_label add GH_NO_PR=1
+check "... nothing is asked of GitHub"              asked ""
+check "... nor again"                               test ! -e "$FIX/slept"
+check "... and nothing to remove"                   pr_label remove GH_NO_PR=1
+check "a pull request that cannot be read fails"    not pr_label add GH_FAIL_PR=1
+check "... with gh's error"                         grep -qF 'Resource not accessible' "$l"
+check "... after three reads, 10 s apart"           test "$(wc -l < "$FIX/views")" = 3 -a "$(cat "$FIX/slept")" = 10
+check "... on removal too"                          not pr_label remove GH_FAIL_PR=1
+check "a label GitHub refuses fails the stage"      not pr_label add GH_FAIL_LABEL=1
+check "... with gh's error"                         grep -qF 'HTTP 403' "$l"
+check "... and says nothing of a label"             not grep -qF 'labelled' "$l"
+check "one it will not take off fails the stage"    not pr_label remove GH_FAIL_LABEL=1 PR="$FIX/labelled.json"
+check "... with gh's error"                         grep -qF 'HTTP 403' "$l"
+check "... after three tries, 10 s apart"           test "$(wc -l < "$FIX/views")" = 3 -a "$(cat "$FIX/slept")" = 10
+# A 502 or a timeout now and then: the stage runs once, and nothing comes back to the label.
+check "a call GitHub fails once is made again"      pr_label add GH_FLAKY=1
+check "... and the label is on"                     test "$(tail -n1 "$FIX/labels")" = "$add" -a "$(grep -cxF "$add" "$FIX/labels")" = 2
+check "... after 10 s, as it says"                  test "$(cat "$FIX/slept")" = 10 -a "$(tail -n1 "$l")" = 'PR #7 labelled steward-in-progress'
+check "a removal that went through unanswered"      pr_label remove GH_FLAKY=1 PR="$FIX/labelled.json" PR_LATER="$FIX/pr.json"
+check "... is not asked for again"                  asked "$remove"
+check "... the labels read afresh"                  test "$(tail -n1 "$l")" = 'PR #7 does not have the label steward-in-progress'
+# A detached HEAD (a rewrite stopped mid-rebase, then acknowledged) names no branch: gh would
+# be asked for a branch named HEAD, find no pull request and leave the label on unseen.
+git checkout -q --detach
+check "a detached HEAD fails the stage"             not pr_label remove PR="$FIX/labelled.json"
+check "... asking nothing of GitHub"                asked ""
+check "... and says why"                            grep -qF 'HEAD is detached' "$l"
+git checkout -q feature
+# Nor may a rewrite that left HEAD on another named branch (the one the run started from), then
+# acknowledged, have gh read that branch's pull request: remove holds HEAD to the branch
+# fidfab-history-tree recorded before the rewrite.
+mkdir -p .fidfab/reviews && printf '%s\n' tree feature commit > .fidfab/reviews/history-tree
+check "on the branch the rewrite was recorded on"   pr_label remove PR="$FIX/labelled.json"
+check "... remove takes the label off"              asked "$remove"
+git checkout -q -b start
+check "HEAD on another branch fails the removal"    not pr_label remove PR="$FIX/labelled.json"
+check "... asking nothing of GitHub"                asked ""
+check "... and says why"                            grep -qF 'HEAD is on start, the history rewrite was recorded on feature' "$l"
+check "add does not go by the record"               pr_label add
+git checkout -q feature && git branch -q -D start && rm .fidfab/reviews/history-tree
+rc=0; pr_label "" || rc=$?
+check "no command is a usage error"                 test "$rc" = 2
+rc=0; pr_label delete PR="$FIX/labelled.json" || rc=$?
+check "... and so is an unknown one"                test "$rc" = 2 -a ! -s "$FIX/labels"
+# The steward's first stage, before its first status check. The graphs end a run at a failed
+# stage (on_failure="exit") unless an edge takes the failure on, and the label is not worth a
+# run: a token that may not label, or an image without the helper, leaves the steward at work.
+g="$root/components/pr-steward.fabro"
+check "the steward's first stage labels the PR"     grep -q '^ *start *-> *mark *-> *status$' "$g"
+check "... and nothing else follows the start"      test "$(grep -c '^ *start *->' "$g")" = 1
+node="$(sed -n 's/^ *mark *\[.*script="\([^"]*\)".*/\1/p' "$g")"
+: > "$FIX/labels"; sh -c "$node" > /dev/null 2>&1 || true
+check "... with the helper's add"                   test "$(tail -n1 "$FIX/labels")" = "$add"
+check "unlabelled, the steward works all the same"  grep -q '^ *mark *-> *status *\[condition="outcome=failed"\]' "$g"
+check "... those are all the ways on from the label" test "$(grep -c '^ *mark *->' "$g")" = 1
+check "an image without the helper fails the stage" not quiet env -i PATH="$tmp/nosleep" /bin/sh -c "$node"
+# The stage after the history rewrite takes it off (logical-commits.fabro).
+node="$(sed -n 's/^ *unmark *\[.*script="\([^"]*\)".*/\1/p' "$root/components/logical-commits.fabro")"
+: > "$FIX/labels"; PR="$FIX/labelled.json" sh -c "$node" > /dev/null 2>&1 || true
+check "the rewrite's last stage takes the label off" asked "$remove"
 
 exit "$fail"

@@ -44,7 +44,8 @@
   comments before an agent reads them, and approve the replies before they are posted.
 - 🚦 **PR stewardship** -- a loop addresses review threads, rebases on conflicts and fixes
   failing CI until the pull request is quiet and green, woken by pull request events where
-  GitHub offers them and hourly where not.
+  GitHub offers them and hourly where not. A `steward-in-progress` label marks the pull
+  request from its opening until the history is rewritten.
 - 🧹 **Logical commit history** -- the per-stage checkpoints are rewritten into logically
   related commits with meaningful messages, without changing the code.
 - 🧱 **Reusable components** -- each stage is a Fabro subgraph you can import into your own
@@ -87,8 +88,8 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 | `security-review.fabro` | opus security review of the changes, then verify and address |
 | `personal-data-audit.fabro` | Codex decides whether the changes touch potentially personal data; if so runs the [Cloudflare security-audit skill](https://github.com/cloudflare/security-audit-skill) and opus addresses the findings |
 | `commit-and-pr.fabro` | Descriptive commit, `gh pr create --fill`, then title and body rewritten from the diff |
-| `pr-steward.fabro` | Hourly loop: review threads (human-screened, replies approved before posting, unless `steward_gate=false`), conflicts, CI; exits when all clear |
-| `logical-commits.fabro` | After the steward, if it ended green and quiet: opus rewrites the branch into logically related commits with meaningful messages, leaving the code unchanged, and force-pushes the pull request branch |
+| `pr-steward.fabro` | Labels the pull request `steward-in-progress`, then an hourly loop: review threads (human-screened, replies approved before posting, unless `steward_gate=false`), conflicts, CI; exits when all clear |
+| `logical-commits.fabro` | After the steward, if it ended green and quiet: opus rewrites the branch into logically related commits with meaningful messages, leaving the code unchanged, and force-pushes the pull request branch. Rewritten or not, the `steward-in-progress` label then comes off |
 | `plan-with-files.fabro` | planning-with-files draft, human approve/revise loop |
 
 ## 🏭 How It Fits Together

@@ -57,6 +57,34 @@ for s in "${fidfab_scripts[@]}"; do
   [[ -z "$(git status --porcelain)" ]] || fail "a script node left changes for git as a fork's first stage: $s"
 done
 
+# A fork that starts after the history rewrite was recorded on the branch of the run it was forked
+# from: fidfab-pr-label remove restores the record before it reads it, and fails without asking
+# GitHub, since the fork is on a branch of its own (docs/workflows.md). Unrestored, it would find no
+# pull request for the fork's branch, as gh answers here, and succeed with the label left on.
+cd "$tmp/run"
+checkpoint 01RUN record
+recorded="$(git rev-parse HEAD)"
+printf '%s\n' "$(git rev-parse 'HEAD^{tree}')" fabro/run/01RUN "$recorded" > .fidfab/reviews/history-tree
+fidfab-state save
+git push -q origin HEAD:fabro/run/01RUN
+cd "$tmp/fork" && git fetch -q origin
+mkdir -p "$tmp/stub"
+cat > "$tmp/stub/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$GH_CALLS"
+echo "no pull requests found for branch \"$(git branch --show-current)\"" >&2
+exit 1
+STUB
+chmod +x "$tmp/stub/gh"
+fresh 01FORK "$recorded"
+out="$(PATH="$tmp/stub:$PATH" GH_CALLS="$tmp/gh-calls" fidfab-pr-label remove 2>&1)" &&
+  fail "fidfab-pr-label remove succeeded in a fork that starts after the record: $out"
+grep -qF 'HEAD is on fabro/run/01FORK, the history rewrite was recorded on fabro/run/01RUN' <<<"$out" ||
+  fail "fidfab-pr-label remove did not go by the restored record: $out"
+[[ ! -e "$tmp/gh-calls" ]] || fail "fidfab-pr-label remove asked GitHub in the fork: $(cat "$tmp/gh-calls")"
+grep -qx 'FIDFAB_BASE_BRANCH=main' .fidfab/run.env 2>/dev/null || fail "fidfab-pr-label did not restore run.env"
+[[ -z "$(git status --porcelain)" ]] || fail "fidfab-pr-label left changes for git in the fork: $(git status --porcelain)"
+
 # The fork's stages run no hook: their checkpoints (a gate's, a script's) have no note, and an agent
 # may have committed and written to .fidfab/ meanwhile. The next helper restores the note before
 # them, and keeps what the stages wrote.

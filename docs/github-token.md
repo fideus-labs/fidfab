@@ -27,7 +27,7 @@ Each workflow requests these in `[run.integrations.github.permissions]`:
 | --- | --- | --- |
 | Contents | Read and write | Cloning, checkpoint pushes, `fidfab-pr-reply`, the history rewrite's force-push |
 | Pull requests | Read and write | `gh pr create`, `gh pr edit`, `gh pr view`, review-thread replies and resolving |
-| Issues | Read and write | `gh pr comment` (pull request comments are issue comments) |
+| Issues | Read and write | `gh pr comment` (pull request comments are issue comments), the `steward-in-progress` label (`fidfab-pr-label`: a pull request's labels are its issue's, and a repository without the label gets it) |
 | Checks | Read | Check runs in `fidfab-pr-status` and `gh pr checks` |
 | Commit statuses | Read | Commit statuses in `fidfab-pr-status` and `gh pr checks` |
 | Actions | Read | `gh run view --log-failed` for failed CI |
