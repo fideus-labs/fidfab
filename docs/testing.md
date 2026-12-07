@@ -6,6 +6,7 @@
 | `scripts/sync-components.sh --check` | host, CI | vendored components match `components/`, with `review-loop.fabro` beside each workflow graph and not among them |
 | `tests/test-setup.sh` | host, CI | `scripts/setup.sh fabro` runs the scripted `--skip-llm` install when `gh` is logged in, else the wizard; a secret already in the vault is not requested again; the `author` step writes `git config` identity to `[run.git.author]` once; the `github-app` step registers an App only when Fabro has none, or adopts an existing one (its IDs from `gh`, a key and secrets into the vault, then the settings table), adds the dev-token login back next to GitHub sign-in once, and prints its permission and installation pages (stubbed `fabro`/`gh`/`claude`/`codex`) |
 | `tests/test-build.sh` | host, CI | `docker/build.sh` passes the host's `claude` / `codex` version to the build as a floor unless the version is set by hand, the Dockerfile quotes the specs that receive it, `PONYTAIL_REF`, the three skills' refs and `SKILLS_CLI_VERSION` reach the build when set, the Dockerfile pins each of the four refs to a full commit and the skills CLI to a release, its skills step (run with a stubbed `npx`) runs the skills CLI release `SKILLS_CLI_VERSION` names, a range with a space included, and fails unless the skills CLI recorded the repository, the directory and the commit each skill's ref names (a CLI that ignores the ref's commit or its directory or installs no skill, a ref that names a tag, no commit or no directory), a host git URL rewrite reaches the build only when it reads without credentials, and the target is the one `--nvidia` or `--cpu` names, wherever it stands among the arguments, or else `nvidia` with the driver version where `nvidia-smi` reports one and `cpu` where it reports none or fails; `--nvidia` where it reports none warns on stderr that the image gets PyPI's torch; an unknown option does not reach the build; an nvidia build ends by saying that Fabro's sandboxes get the GPUs where Docker's default runtime is `nvidia` and `nvidia-smi` reports a driver, that Docker cannot create a container of the image where that runtime is the default and it reports none, and otherwise that they do not yet, with the commands that make it the default on Docker Engine and `--cpu` for Docker Desktop, and a cpu build says nothing of GPUs; the Dockerfile has a stage for each target, builds the one `FIDFAB_TARGET` names, has the nvidia stage's install step (run with a stubbed `uv`) hand `uv tool install` the torch backend `uv pip compile` resolves for the driver `build.sh` found, fail before the install for a driver older than every CUDA build, and fail after it when the torch installed is CPU-only; the Dockerfile's order keeps the build cache: the CodeRabbit CLI, Serena and cocoindex-code are installed above the agents and the `ARG`s of the `claude` and `codex` versions, which a moved host `claude` or `codex` changes, the ponytail plugin below Claude Code and its `~/.claude.json`, and of `docker/rootfs/` only `ssh_known_hosts` and `fidfab-warm-cache` (executable) are copied above the clone and the warm build (by a `COPY` or an `ADD` of the directory, of a file in it or of a directory that holds it), and `fidfab-warm-cache` names no other file of it (by its name) and no directory of fidfab's (`/usr/local/lib/fidfab`), all of it, then the `chmod` of the helpers, after the warm build and above the step that runs `fidfab-doctor`; `tests/test-image.sh` runs an nvidia image under the nvidia runtime, expecting a GPU, only where Docker has a runtime named `nvidia` (not `nvidia-cdi` or `nvidia-legacy` alone) and `nvidia-smi -L` lists a GPU (stubbed `docker`/`claude`/`codex`/`nvidia-smi`) |
+| `tests/test-fabro-version.sh` | host, CI (from `validate-workflows.sh`) | `scripts/fabro-version.sh install` puts the release `.github/fabro-version` names into `~/.fabro/bin`, asking for it by its tag, and installs nothing, the fabro of before left in place, when the tarball's checksum is not the pinned one, on a platform other than CI's, or for a pin that is not one line of a tag and a checksum; `bump` moves the pin to the newest release, pre-releases included, with the digest GitHub reports for the tarball, and leaves it alone when it is the newest, when the newest has a lower `X.Y.Z`, compared as versions (`v0.9.1` below `v0.10.0`; a patch on an older line, which gh lists first by the date of its commit) or when the newest cannot be pinned (`gh` fails, no release, a tag that is no version, no digest or no such tarball, another platform's beside it); `propose` pushes one commit that changes the pin alone to a branch named by the release and the branch checked out, made without a local branch, and opens a pull request for the branch that was checked out, which stays checked out with the pin uncommitted, with the release notes and, in an Actions run, the run, another branch checked out getting a branch of its own, cut from it; it does nothing for an unchanged pin or a release that has a pull request in any state, a fork's pull request from a branch of the same name not counted, nor hiding the repository's own when 30 newer ones come before it, stops, the checkout left as it was, when it cannot tell whether there is one or whether the branch is on GitHub, when a hook refuses the commit or origin refuses the push (the next run proposes the pin again) or when no branch is checked out, and opens the pull request for a branch that is already pushed without pushing over it, and stops on such a branch when it pins another tarball of the release than the one validated (scratch repository with a local bare origin, stubbed `gh` and `uname`); the test warns, without failing, while `ci.yml` does not install through the script or the weekly workflow is missing |
 | `tests/test-bootstrap.sh` | host, CI | `fidfab-bootstrap` records the plan slug: the `plan_slug` input, or `<date>-<topic branch the run started from>` when it is still `task` |
 | `tests/test-review-wrappers.sh` | host, CI | after `fabro fork`, whose fresh sandbox missed bootstrap, `fidfab-codex-acp` writes `auth.json` (mode 600) from `CODEX_AUTH_JSON_B64` unless Codex has one and, signed in, answers `initialize` with no sign-in method, and `fidfab-coderabbit available` logs in again from `CODERABBIT_API_KEY` without touching it; `not_authenticated` without a key is unavailable; `fidfab-coderabbit review` saves the review and fails unless it completed; `fidfab-walls` finds a wall down when CodeRabbit is logged out or neither Codex nor Gemini answers, and fails its verdict when Claude does not answer (stubbed `codex-acp`/`coderabbit`), and sets `context.walls_codex` for `codex-review.fabro`; once Gemini failed in the run (`context.walls_gemini`, which a re-check keeps), `preflight.fabro` probes it again only while Codex is down, and with Codex up skips the probe and records that Gemini was not probed again; its `gemini_down` routes and records Gemini down, and its verdict routes (`up`, or `down` to the gate) instead of failing while a wall is down, passes on Gemini with Codex down and names Gemini, even on an image whose `fidfab-walls` knows DeepSeek in Gemini's place |
 | `tests/test-fork-state.sh` | host, CI | `fidfab-state save` notes a checkpoint (a commit with a `Fabro-Run:` trailer) with `.fidfab/` and pushes the note, and leaves any other commit alone; nothing before `run.env` exists, and leaves any other commit alone; in a fresh clone on `fabro/run/<id>`, as after `fabro fork`, a wrapper that reads `run.env` restores `.fidfab/` first, past the fork's own checkpoints without a note, keeps what the fork wrote and excludes `.fidfab/` from git, and so does every script node of the graphs that names `.fidfab/`, run as the fork's first stage; a note older than a failed save of the forked run, or of the run a new run started from, is not taken, and a note restores nothing outside `.fidfab/` (local bare origin). `validate-workflows.sh` checks that every `workflow.toml` has the hooks and the checkpoint exclusion |
@@ -29,3 +30,51 @@ tests; it follows the protocol's `initialize` → `session/new` → `session/pro
 
 GitHub Actions (`.github/workflows/ci.yml`) runs validation, shellcheck, hadolint, and the
 Node syntax check on every push and PR; the image build and tool tests run on manual dispatch.
+
+## The Fabro release CI uses
+
+CI validates the workflows with one Fabro release, not with the newest of the day, so that a
+new pre-release cannot fail a pull request that has nothing to do with it.
+`.github/fabro-version` names the release on one line: its tag, then the SHA-256 of the
+tarball CI's runners take (x86_64 Linux). `scripts/fabro-version.sh install` downloads that
+tag's tarball and installs it only if it has that checksum: a tag can be moved and a release's
+files replaced. On a workstation, `fabro upgrade --version "$(cut -d' ' -f1 .github/fabro-version)"`
+gets the same release; `scripts/setup.sh fabro` goes on taking the newest.
+
+Each Monday `.github/workflows/fabro-version.yml` (also "Run workflow" by hand) looks for a
+newer release:
+
+1. Its first job moves the pin in its checkout to the newest release of `fabro-sh/fabro`,
+   pre-releases included (`scripts/fabro-version.sh bump`), installs it and runs
+   `tests/validate-workflows.sh`. Its token can only read. gh lists releases by the date of
+   the tagged commit, so a patch on an older line can come first; one with a lower version
+   than the pin leaves the pin where it is.
+2. If that passes, the second job opens a pull request that moves the pin
+   (`scripts/fabro-version.sh propose`), from a branch `fabro-version/main/<tag>`. It is the
+   one job whose token can write, and it runs no Fabro. A release is proposed once: not again
+   while its pull request is open, nor after it was merged or closed. Run by hand on another
+   branch, the job proposes to that branch, from `fabro-version/<branch>/<tag>`, which does
+   not count for `main`. A pull request from a fork does not count, though its branch has
+   the name, and up to 1000 such pull requests are listed to find the repository's own. The
+   pull request of an older release stays open beside the newer one, with whatever a person
+   pushed to it: close it by hand.
+
+A release the workflows do not validate with leaves a failed run and the pin where it was;
+the week after, the job tries whatever is newest then. To bring the workflows along with such
+a release, run the same on a branch (`scripts/fabro-version.sh bump`, then `install` on x86_64
+Linux or the `fabro upgrade --version` above, then `tests/validate-workflows.sh`) and commit
+the pin with the fixes.
+
+What to know about the pull request:
+
+- Validation is offline. What a release changes in a run it does not show: read the release
+  notes the pull request links before merging, and AGENTS.md records what was learned with
+  which release.
+- CI on it does not start by itself, because the Actions token opened it: **Approve workflows
+  to run** in the merge box starts it.
+- The repository must let Actions open pull requests: Settings, Actions, General, Workflow
+  permissions, **Allow GitHub Actions to create and approve pull requests**. Without it the
+  second job fails after pushing the branch; with the setting on, run the workflow again and
+  it opens the pull request for that branch.
+- GitHub disables a scheduled workflow in a public repository after 60 days without activity
+  in it; `gh workflow enable fabro-version.yml` turns it on again.
