@@ -165,7 +165,7 @@ unset HOST_runtimes HOST_gpus
 # path there would change without a build.
 path_check() { # path
   if sed -n '/^  pull_request:/,/^  [a-z_]*:$/p' .github/workflows/image.yml \
-    | sed -n '/^    paths:$/,/^    [a-z_-]*:/s/^ *- //p' | grep -qxF -- "$1"; then echo "ok   image.yml: a pull request that touches $1 builds the image"
+    | sed -n '/^    paths:$/,/^    [a-z_-]*:/s/^ *- //p' | tr -d "\"'" | grep -qxF -- "$1"; then echo "ok   image.yml: a pull request that touches $1 builds the image"
   else echo "FAIL image.yml: paths does not name $1"; fail=1; fi
 }
 image_tests="$(sed -n 's/.*&& tests=(\(.*\))$/\1/p' tests/test-image.sh)"
