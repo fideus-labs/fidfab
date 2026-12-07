@@ -39,9 +39,10 @@ dogfood path.
 
 - One topic per PR, with a descriptive title and a body that states what
   changed and why.
-- Include validation output or test logs for Docker-affecting changes, since
-  CI does not build the image on every PR (trigger the `image` job manually
-  with "Run workflow" when needed).
+- CI builds the image and runs the image tests, without credentials, for a PR
+  that touches `docker/**` or those tests (the `Image` workflow, which "Run
+  workflow" also starts). Include test logs for what that leaves out: the
+  nvidia target and the authenticated variants of the tests.
 
 By contributing you agree that your contributions are licensed under the MIT
 License (see `LICENSE`).

@@ -60,8 +60,9 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
 - `tests/test-build.sh` must pass after any change to `docker/build.sh`, to the target stages
   or the skills step of `docker/Dockerfile` (it runs the nvidia stage's install step and the
-  skills step), to the order of its layers or to the runtime `tests/test-image.sh` picks. The
-  order is for Docker's cache, and CI builds no image. `build.sh` passes the host's `claude`
+  skills step), to the order of its layers, to the runtime `tests/test-image.sh` picks or its
+  list of tests, or to `.github/workflows/image.yml`. The order is for Docker's cache, which
+  CI's cold build of the image does not have. `build.sh` passes the host's `claude`
   and `codex` versions as floors, so the agents' layer and all after it are rebuilt whenever
   the host's have moved: what installs without an agent (the CodeRabbit CLI, Serena,
   cocoindex-code) goes above the agents, which are in the last stage. `docker/rootfs/` is
@@ -98,7 +99,11 @@ a Docker sandbox image and tests. Keep the following in mind.
   `fidfab-state save` hooks and excludes Fabro's hook context files from the checkpoints, never
   `.fidfab/` (`validate-workflows.sh` checks both).
 - `shellcheck -S warning` on all shell scripts; `node --check tests/acp-smoke.mjs`.
-- If `docker` is available, `docker/build.sh && tests/test-image.sh` is the full check.
+- If `docker` is available, `docker/build.sh && tests/test-image.sh` is the full check. CI
+  runs it, for the `cpu` target and without credentials, on a pull request that touches
+  `docker/**`, `.dockerignore` or a test it runs in the image (`.github/workflows/image.yml`,
+  whose `paths` name them; `tests/test-build.sh` fails on a test `test-image.sh` runs, or a
+  file beside it that such a test runs as `"$here/<file>"`, that is not among them).
 
 ## Fabro constraints we have learned (keep the workflows valid)
 
