@@ -52,8 +52,9 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-bootstrap.sh` must pass after any change to `fidfab-bootstrap`.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
 - `tests/test-build.sh` must pass after any change to `docker/build.sh`, to the target stages
-  of `docker/Dockerfile` (it runs the nvidia stage's install step) or to the runtime
-  `tests/test-image.sh` picks. The image has two targets, `nvidia` and `cpu`
+  or the skills step of `docker/Dockerfile` (it runs the nvidia stage's install step and the
+  skills step) or to the runtime `tests/test-image.sh` picks. The image has two targets,
+  `nvidia` and `cpu`
   (`docker/build.sh --nvidia` or `--cpu`, else by the host's `nvidia-smi`; `FIDFAB_TARGET` in
   the Dockerfile and in the image), which differ in the torch under cocoindex-code. PyPI's
   torch is built for the newest CUDA and finds no GPU on an older driver (2.15.0+cu132 on
@@ -267,6 +268,28 @@ a Docker sandbox image and tests. Keep the following in mind.
   Every `claude plugin …` command is a start of Claude Code, which writes a machine and a user
   ID to `~/.claude.json` (`claude --version` does not): the Dockerfile puts the file back after
   the install, and `fidfab-doctor`, which runs in the build, reads `installed_plugins.json`.
+- The image's skills (planning-with-files, CodeRabbit's code-review, Cloudflare's
+  security-audit) are pinned to a commit each, as the ponytail plugin is (`*_REF` in the
+  Dockerfile, `OWNER/REPO/<the skill's directory>#<full commit>`), since a skill is more than
+  Markdown: planning-with-files registers hooks in its `SKILL.md` that run its
+  `scripts/skill-hook.sh` once a session has loaded the skill, and security-audit ships node
+  validators. The skills CLI (`npx -y "skills@${SKILLS_CLI_VERSION}"`, pinned to 1.10.1, since
+  the check below trusts what it records) fetches a full commit by its SHA and records the repository
+  (`source`), the `skillPath` and the `commit` it copied a skill from in
+  `~/.agents/.skill-lock.json` (its own file, version 3 in 1.10.1, under `$XDG_STATE_HOME`
+  when that is set); the Dockerfile's step fails unless they make up the ref, and
+  `fidfab-doctor` shows the commit. The directory, since a
+  repository can hold several skills of a name and `--skill` takes the first in the CLI's own
+  search order: planning-with-files v3.29.4 has thirteen, one per agent, whose `SKILL.md`
+  files and scripts differ. Unpinned,
+  `--skill code-review` took whatever had the name: CodeRabbit's `main` renamed the skill
+  `coderabbit-review` on 2026-12-01 and kept a `code-review` under `packaging/mcp/` without the
+  section `coderabbit-review-fix.md` follows, so the pin is the release before, v1.2.2. Even
+  a `SKILL.md`'s text can run commands, which Claude Code runs as it loads the skill
+  (`` !`cmd` `` and a fenced block opened with ```` ```! ````; `runs.inlineShell` of
+  `claude plugin validate --json`, 2.1.336). Read a commit's hooks, scripts and such commands
+  before moving a pin; `tests/test-tools.sh` fails on a hook event or a kind of file it does
+  not know, and on such a command.
 - `[environments.*]` tables in `workflow.toml` only serve `fabro validate`; they are not sent to
   the server, and `fabro run` ignores `[run.environment] id` (Fabro 0.396). The environment must
   be in the server catalog (`scripts/setup.sh environment`) and selected with

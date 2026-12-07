@@ -32,8 +32,10 @@
   each review are verified and addressed, with a Markdown record of the approach taken per
   finding. The Codex, Claude and CodeRabbit reviews run again, up to five passes, while the
   findings of a pass still changed the code.
-- 📌 **Reproducibility** -- a pinned Ubuntu 26.04 image with pixi and Rust toolchains, and
-  every step recorded in the Fabro run log.
+- 📌 **Reproducibility** -- an Ubuntu 26.04 image with pixi and Rust toolchains, built on
+  your machine: the skills and the plugin in it are pinned to a commit and the skills'
+  installer to a release, the tools and agents are the latest at build time ([what you can pin](docs/setup.md#4-build-the-sandbox-image));
+  every step is recorded in the Fabro run log.
 - 🏠 **Local-first** -- a local Fabro server and local Docker containers; compilation and
   tests use the full local machine.
 - 🔑 **Your own subscriptions** -- Claude Code and Codex run over ACP on your subscriptions;
