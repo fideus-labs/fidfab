@@ -53,7 +53,14 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
 - `tests/test-build.sh` must pass after any change to `docker/build.sh`, to the target stages
   or the skills step of `docker/Dockerfile` (it runs the nvidia stage's install step and the
-  skills step) or to the runtime `tests/test-image.sh` picks. The image has two targets,
+  skills step), to the order of its layers or to the runtime `tests/test-image.sh` picks. The
+  order is for Docker's cache, and CI builds no image. `build.sh` passes the host's `claude`
+  and `codex` versions as floors, so the agents' layer and all after it are rebuilt whenever
+  the host's have moved: what installs without an agent (the CodeRabbit CLI, Serena,
+  cocoindex-code) goes above the agents, which are in the last stage. `docker/rootfs/` is
+  copied after the baked clone's warm build, so a helper edit does not redo it; only what the
+  clone and the warm build run (`ssh_known_hosts`, `fidfab-warm-cache`) is copied ahead of
+  them. The image has two targets,
   `nvidia` and `cpu`
   (`docker/build.sh --nvidia` or `--cpu`, else by the host's `nvidia-smi`; `FIDFAB_TARGET` in
   the Dockerfile and in the image), which differ in the torch under cocoindex-code. PyPI's

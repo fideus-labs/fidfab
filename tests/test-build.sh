@@ -9,8 +9,10 @@
 # git URL rewrite reaches the build only when it is safe to, and that
 # the target is the one asked for or else the one the host's NVIDIA driver calls for, that
 # --nvidia without a driver warns, and that an nvidia build says whether Fabro's sandboxes
-# get the GPUs; and that tests/test-image.sh runs an nvidia image under the NVIDIA runtime,
-# expecting a GPU, only where the host lists one. Stubs docker, claude, codex and nvidia-smi.
+# get the GPUs; that tests/test-image.sh runs an nvidia image under the NVIDIA runtime,
+# expecting a GPU, only where the host lists one; and that the Dockerfile's layers stand in the
+# order that keeps the build cache: what installs without an agent above the agents, and
+# docker/rootfs below the warm build. Stubs docker, claude, codex and nvidia-smi.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -310,5 +312,68 @@ skills_step_check "a ref without a commit -> fails, naming the ref" 1 $'security
 skills_step_check "a ref without the directory -> fails, naming the ref" 1 \
   "planning-with-files OthmanAdi/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1" \
   PLANNING_WITH_FILES_REF=OthmanAdi/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1
+
+# The order of the Dockerfile's layers is what Docker's cache redoes after a change, and CI
+# builds no image, so the order is checked here: comments aside, every line with the first text
+# stands above the first line with the second.
+order_check() { # name, text of the lines that come first, text of the line that comes after
+  local above below
+  above="$(TEXT="$2" awk '!/^#/ && index($0, ENVIRON["TEXT"]) {n = NR} END {print n}' docker/Dockerfile)"
+  below="$(TEXT="$3" awk '!/^#/ && index($0, ENVIRON["TEXT"]) {print NR; exit}' docker/Dockerfile)"
+  if [[ -n "$above" && -n "$below" && "$above" -lt "$below" ]]; then echo "ok   Dockerfile order: $1"
+  else echo "FAIL Dockerfile order: $1: line ${above:-none} is not above line ${below:-none}"; fail=1; fi
+}
+# build.sh reruns the agents' layer, and so every layer after it, whenever the host's claude
+# or codex has moved on: what is installed without an agent stands above it, and above the
+# ARGs of those two versions, since every RUN after an ARG in its stage reruns when it changes.
+for agents in 'ARG CLAUDE_CODE_VERSION' 'ARG CODEX_VERSION'; do
+  order_check "the CodeRabbit CLI above $agents" 'https://cli.coderabbit.ai/install.sh' "$agents"
+  order_check "Serena above $agents" 'uv tool install -p 3.13 serena-agent' "$agents"
+  order_check "cocoindex-code, of either target, above $agents" "'cocoindex-code[full]'" "$agents"
+done
+# What needs an agent stands below it: Claude Code installs the ponytail plugin, whose step
+# copies and puts back the ~/.claude.json of the agents' config files.
+order_check "Claude Code above the ponytail plugin" \
+  '"@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"' 'claude plugin marketplace add'
+order_check "Claude Code's ~/.claude.json above the ponytail plugin" \
+  'COPY docker/config/claude.json' 'cp /root/.claude.json'
+# An edit to a helper must not redo the baked clone's warm build, a full build for a Rust
+# repository. Above that step the Dockerfile copies the two files of docker/rootfs that the
+# clone and the warm build run and no other, fidfab-warm-cache executable, since the chmod of
+# the helpers comes after; then all of docker/rootfs and the chmod, above the step that runs
+# fidfab-doctor (whose `|| true` would hide a helper that is not executable yet). Each source
+# of a COPY or an ADD from the build context (not --from) that is docker/rootfs, is in it, or
+# holds it (., docker) counts.
+warm='fidfab-warm-cache ${FIDFAB_REPO}'
+got="$(TEXT="$warm" awk '/^RUN / && index($0, ENVIRON["TEXT"]) {exit}
+  /^(COPY|ADD) / && !/ --from=/ {
+    for (i = 2; i < NF; i++) {
+      if ($i ~ /^--/) continue
+      src = $i; while (sub(/^\.\//, "", src)) {}; sub(/\/+$/, "", src)
+      if (src == "" || src == "." || src == "docker" || src == "docker/rootfs" || src ~ /^docker\/rootfs\//) print $i
+    }
+  }' docker/Dockerfile | tr '\n' ' ')"
+if [[ "$got" == "docker/rootfs/etc/ssh/ssh_known_hosts docker/rootfs/usr/local/bin/fidfab-warm-cache " ]]; then
+  echo "ok   Dockerfile order: of docker/rootfs, only the known hosts and fidfab-warm-cache above the warm build"
+else echo "FAIL Dockerfile order: above the warm build the Dockerfile copies, of docker/rootfs: ${got:-nothing}"; fail=1; fi
+if grep -qE '^COPY --chmod=0?755 docker/rootfs/usr/local/bin/fidfab-warm-cache ' docker/Dockerfile; then echo "ok   Dockerfile copies fidfab-warm-cache executable"
+else echo "FAIL Dockerfile does not copy fidfab-warm-cache with --chmod=0755"; fail=1; fi
+# fidfab-warm-cache is best effort: another file of docker/rootfs it ran or read would not be in
+# the image yet, and the failure would only be logged, leaving a cold cache in a green build. So
+# it names none but the two above: no file (by its name, a word) and no directory of fidfab's (by
+# its path in the image).
+helper=docker/rootfs/usr/local/bin/fidfab-warm-cache named=""
+while IFS= read -r f; do
+  case "$f" in docker/rootfs/etc/ssh/ssh_known_hosts | "$helper") continue ;; esac
+  if [[ -d "$f" ]]; then grep -qF -- "${f#docker/rootfs}" "$helper" && named+=" ${f#docker/rootfs}"
+  else grep -qwF -- "${f##*/}" "$helper" && named+=" ${f#docker/rootfs}"; fi
+done < <(find docker/rootfs -mindepth 1 \( -type d -name '*fidfab*' -o ! -type d \) | sort)
+if [[ -z "$named" ]]; then echo "ok   fidfab-warm-cache names no other file of docker/rootfs"
+else echo "FAIL fidfab-warm-cache names what is copied after the warm build:$named"; fail=1; fi
+order_check "GitHub's host keys above the clone" 'docker/rootfs/etc/ssh/ssh_known_hosts' 'git clone --branch'
+order_check "the warm build above the copy of docker/rootfs" "$warm" 'COPY docker/rootfs/ /'
+chmod='chmod +x /usr/local/bin/fidfab-* /usr/local/bin/gh'
+order_check "the copy of docker/rootfs above the chmod of the helpers" 'COPY docker/rootfs/ /' "$chmod"
+order_check "the chmod of the helpers above the manifest step" "$chmod" 'fidfab-doctor --write-manifest'
 
 exit "$fail"

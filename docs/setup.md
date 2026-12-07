@@ -177,11 +177,24 @@ Claude Code and Codex default to `latest`, which Docker's layer cache freezes at
 latest when the layer was built. So `build.sh` passes the version of `claude` and `codex` on
 your machine as a floor (`>=2.1.325`): the layer is rebuilt whenever your version changes, and
 the image gets `latest`, never anything older than what you run locally. Setting
-`CLAUDE_CODE_VERSION` or `CODEX_VERSION` yourself turns this off for that agent.
+`CLAUDE_CODE_VERSION` or `CODEX_VERSION` yourself turns this off for that agent. The layers
+after the agents are rebuilt with them: the skills, the ponytail plugin, and the clone and
+warm build of a baked-in repository. The toolchains, the CodeRabbit CLI, Serena and
+cocoindex-code are installed before the agents and stay cached. The last three are not pinned,
+so they keep the version of the build that first ran their layers, however far the agents move
+on; `DOCKER_BUILD_EXTRA_ARGS=--no-cache docker/build.sh` rebuilds every layer with the newest
+of each (the Rust tools are compiled again too).
 
 With a repository URL, the build clones it to `/opt/fidfab/repo`, pre-builds its pixi and
 Cargo dependencies (a Rust repository is built through sccache, so its cache is warm), and
 `fidfab-bootstrap` reuses those caches in every run. Nothing secret is baked into the image.
+The helpers under `docker/rootfs/` are copied in after the warm build, so an edit to one
+rebuilds only the last layers. The two files the clone and the warm build use,
+`etc/ssh/ssh_known_hosts` and `fidfab-warm-cache`, are copied before them, and an edit to
+either redoes both. A new `claude` or `codex` on your machine redoes them as well, and the warm
+build is the longest step of that rebuild (a full build, for a Rust repository): the clone and
+the warm build stand below the agents so that building for another repository reuses the
+agents, the skills and the plugin, and an agent bump refreshes the baked clone.
 
 The Rust tools are compiled from source in a target dir the build removes, with the Cargo
 registry they were built from: `/opt/fidfab/cache/target`, the target dir every run shares,
