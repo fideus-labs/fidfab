@@ -16,7 +16,8 @@ a Docker sandbox image and tests. Keep the following in mind.
   inside the sandbox.
 - `tests/` — shell tests that run inside the image (`tests/test-image.sh` drives them) and
   `validate-workflows.sh` for offline validation.
-- `scripts/` — host-side setup, component sync, graph rendering.
+- `scripts/` — host-side setup, component sync, graph rendering, and the Fabro release CI
+  validates with (`fabro-version.sh`, which reads and moves the pin, `.github/fabro-version`).
 
 ## Verification
 
@@ -50,6 +51,12 @@ a Docker sandbox image and tests. Keep the following in mind.
   only after a pass that changed the branch diff, and five times at most; each label
   `fidfab-review-loop` prints has its own edge, the exit with `weight=1`.
 - `tests/test-bootstrap.sh` must pass after any change to `fidfab-bootstrap`.
+- `tests/test-fabro-version.sh` must pass after any change to `scripts/fabro-version.sh` or
+  `.github/fabro-version` (`validate-workflows.sh` runs it too). CI validates the workflows with the Fabro release that file names,
+  by its tag and the SHA-256 of the x86_64 Linux tarball, not with the newest; each week
+  `.github/workflows/fabro-version.yml` proposes the newest in a pull request, once
+  `tests/validate-workflows.sh` passed with it. Both workflow files only call the script: keep
+  what they do there, where a run can change it.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
 - `tests/test-build.sh` must pass after any change to `docker/build.sh`, to the target stages
   or the skills step of `docker/Dockerfile` (it runs the nvidia stage's install step and the
@@ -229,6 +236,17 @@ a Docker sandbox image and tests. Keep the following in mind.
   A stage's `GITHUB_TOKEN` is fixed at spawn while Fabro renews only its git credential store, so
   `docker/rootfs/usr/local/bin/gh` wraps `/usr/bin/gh` to read the token from that store;
   `tests/test-tools.sh` checks it.
+- A run cannot push a commit that changes a file under `.github/workflows/`: GitHub rejects it
+  from a token without the Workflows permission, which a run's token lacks unless Fabro
+  passes on a classic token created with the `workflow` scope (`docs/github-token.md`; pull
+  request #15), and Fabro pushes with every checkpoint. Leave those files alone in a run. A
+  new test runs from a script CI already calls
+  (`tests/validate-workflows.sh`), and a change to a workflow file itself is handed over as a
+  patch in the plan directory, for a person whose credential has the `workflow` scope to apply
+  (`docs/plans/2026-12-07-fabro-ci-version/workflows.patch`). The Actions `GITHUB_TOKEN` cannot
+  push a workflow file either, which is why CI's Fabro pin is a file of its own, and CI on a
+  pull request that token opened waits for a person's approval (GitHub's documentation,
+  2026-12-07).
 - `fabro install github` only registers a new App. An existing one takes
   `[server.integrations.github]` written by hand (`strategy = "app"`, `app_id` as a string,
   `client_id`, `slug`) and the vault secrets `GITHUB_APP_PRIVATE_KEY` (`--type file`, base64

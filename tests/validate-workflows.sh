@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # validate-workflows.sh — offline validation of every fidfab workflow with `fabro validate`,
-# plus the model alias, pipeline order, review loop and history rewrite checks and a check
-# that the vendored component copies are in sync.
+# plus the model alias, pipeline order, review loop, history rewrite and Fabro pin checks and
+# a check that the vendored component copies are in sync.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.fabro/bin:$PATH"
@@ -14,6 +14,8 @@ export PATH="$HOME/.fabro/bin:$PATH"
 "$here/tests/test-pipeline-order.sh"
 "$here/tests/test-review-loop.sh"
 "$here/tests/test-logical-commits.sh"
+# And the script that installs the Fabro release CI is pinned to, and moves the pin.
+"$here/tests/test-fabro-version.sh"
 # A failed stage must end the run, not hand on to the next stage (Fabro's default).
 for wf in "$here"/.fabro/workflows/*/workflow.fabro; do
   grep -qE '^ *graph \[.*on_failure="exit"' "$wf" || { echo "$wf: graph [...] lacks on_failure=\"exit\"" >&2; exit 1; }

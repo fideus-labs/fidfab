@@ -31,7 +31,10 @@ fabro server start
 ```
 
 The installer and the `--prerelease` upgrade channel are documented in the
-[Fabro quick start](https://docs.fabro.sh/getting-started/quick-start). The scripted flags are
+[Fabro quick start](https://docs.fabro.sh/getting-started/quick-start). CI validates the
+workflows with the release `.github/fabro-version` names, which a weekly job moves to the newest
+one that validates ([testing.md](testing.md#the-fabro-release-ci-uses)); to run that release,
+`fabro upgrade --version "$(cut -d' ' -f1 .github/fabro-version)"`. The scripted flags are
 hidden from `fabro install --help`. The interactive wizard (`fabro install`) works too: answer No
 to `Configure LLM providers now?`. When `codex` is on PATH it otherwise asks
 `OpenAI (Codex) detected. Set up OpenAI with device code login?`, which stores a

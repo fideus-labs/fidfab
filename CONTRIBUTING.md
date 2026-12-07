@@ -11,7 +11,9 @@ Fabro.
   `.fabro/workflows/*/components/`, and `review-loop.fabro` beside each workflow
   graph, are generated; run
   `scripts/sync-components.sh` and commit the result (CI checks with `--check`).
-- Every workflow must pass `tests/validate-workflows.sh` (offline `fabro validate`).
+- Every workflow must pass `tests/validate-workflows.sh` (offline `fabro validate`). CI runs it
+  with the Fabro release `.github/fabro-version` names; a weekly job proposes the newest one
+  (`docs/testing.md`).
 - Shell scripts pass `shellcheck -S warning`; keep them `set -euo pipefail`.
 - Nothing secret is ever written into the repository or the image. Credentials
   flow from the Fabro vault into the sandbox environment at run time.
