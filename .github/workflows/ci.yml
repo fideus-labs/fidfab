@@ -20,16 +20,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Fabro (latest pre-release)
-        # The installer downloads the release with gh: without a token it shares the runner's anonymous rate limit,
+      - name: Install Fabro (the release .github/fabro-version names)
+        # gh downloads the release: without a token it shares the runner's anonymous rate limit,
         # and fails with HTTP 403 when other jobs on the same address used it up.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL https://fabro.sh/install.sh | bash
+          scripts/fabro-version.sh install
           echo "$HOME/.fabro/bin" >> "$GITHUB_PATH"
-          "$HOME/.fabro/bin/fabro" upgrade --prerelease --no-upgrade-check
-          "$HOME/.fabro/bin/fabro" --version
       - name: Vendored components are in sync
         run: scripts/sync-components.sh --check
       - name: fabro validate
