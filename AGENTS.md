@@ -61,6 +61,12 @@ a Docker sandbox image and tests. Keep the following in mind.
   `.github/workflows/fabro-version.yml` proposes the newest in a pull request, once
   `tests/validate-workflows.sh` passed with it. Both workflow files only call the script: keep
   what they do there, where a run can change it.
+- `tests/test-workflow-toml.sh` must pass after any change to a `workflow.toml`
+  (`validate-workflows.sh` runs it too). The four files are one text, comments included: a
+  workflow has of its own only its name in the header (the title and the two `fabro run`
+  examples), the description on the header's second line and the default of `plans_dir`
+  (`docs/roadmap` for `large`). Make a change in all four; a setting that is to differ
+  between workflows goes into the test's `common` with it.
 - `tests/test-setup.sh` must pass after any change to `scripts/setup.sh`.
 - `tests/test-build.sh` must pass after any change to `docker/build.sh`, to the target stages
   or the skills step of `docker/Dockerfile` (it runs the nvidia stage's install step and the

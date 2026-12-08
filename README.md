@@ -246,7 +246,7 @@ docs/
 | `scripts/litellm-proxy.sh <command>` | `init`, `start`, `stop`, `status` or `test` the local LiteLLM proxy for Vertex AI |
 | `docker/build.sh [--nvidia\|--cpu] [REPO BRANCH]` | Build the sandbox image for the host's NVIDIA GPU or for the CPU (by default, whichever the host has), optionally with a baked-in clone and warm caches |
 | `tests/test-image.sh` | Run the image tests in `docker run`, passing credentials through |
-| `tests/validate-workflows.sh` | `fabro validate` on every workflow, and the offline order, review loop, history and Fabro pin checks |
+| `tests/validate-workflows.sh` | `fabro validate` on every workflow, and the offline order, review loop, history, Fabro pin and `workflow.toml` drift checks |
 | `scripts/sync-components.sh` | Vendor `components/` into the workflow directories, the review loop beside each graph (`--check` compares the copies) |
 | `scripts/render-graphs.sh` | Re-render `docs/graphs/*.svg` |
 | `scripts/fabro-version.sh install\|bump\|propose` | The Fabro release CI validates the workflows with, pinned in `.github/fabro-version`: install it, move the pin to the newest release, open a pull request for the move ([docs/testing.md](docs/testing.md#the-fabro-release-ci-uses)) |

@@ -11,6 +11,10 @@ Fabro.
   `.fabro/workflows/*/components/`, and `review-loop.fabro` beside each workflow
   graph, are generated; run
   `scripts/sync-components.sh` and commit the result (CI checks with `--check`).
+- The `workflow.toml` files are the same text but for the workflow's name and
+  description in the header and the default of `plans_dir`: make a change to one
+  in all of them (`tests/test-workflow-toml.sh` compares them). Give a new
+  workflow a description of its own; one copied from another workflow fails.
 - Every workflow must pass `tests/validate-workflows.sh` (offline `fabro validate`). CI runs it
   with the Fabro release `.github/fabro-version` names; a weekly job proposes the newest one
   (`docs/testing.md`).
