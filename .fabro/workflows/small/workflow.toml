@@ -82,7 +82,7 @@ CODERABBIT_API_KEY      = "{{ secrets.CODERABBIT_API_KEY }}"
 [run.integrations.github.permissions]
 contents      = "write"  # clone, push, force-push the rewritten history
 pull_requests = "write"  # open and edit the PR, reply to and resolve review threads
-issues        = "write"  # gh pr comment
+issues        = "write"  # gh pr comment, the steward-in-progress label
 checks        = "read"   # check runs: fidfab-pr-status, gh pr checks
 statuses      = "read"   # commit statuses: fidfab-pr-status, gh pr checks
 actions       = "read"   # gh run view --log-failed

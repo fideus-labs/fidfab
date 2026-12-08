@@ -38,6 +38,13 @@
   commits. The `trim` hook has not run in a live run yet. Probe runs (Fabro 0.423) showed when
   and where a `run_complete` hook runs and that a failing one does not fail the run, but not
   this hook on a rewritten branch.
+- The `steward-in-progress` label has not been set or removed on GitHub yet: `fidfab-pr-label`
+  is tested against a stubbed `gh`, and probe runs of the steward and the history rewrite
+  (Fabro 0.423, the `local` environment, the same stub) set it, removed it and went on when
+  either stage failed. It stays on the pull request of a run that fails or is cancelled
+  between the steward's start and the end of the history rewrite, also when a `fabro fork`
+  of that run, a new run on a branch of its own, gets to the end, and when the stage that
+  removes it fails ([The steward-in-progress label](workflows.md#the-steward-in-progress-label)).
 - `fabro run` ignores `[run.environment] id` in `workflow.toml` and uses the server's `default`
   environment unless `--environment fidfab` is passed (Fabro 0.396); an unknown id is not an
   error either. `fabro inspect <run>` shows the resolved image under `run.environment.image`.

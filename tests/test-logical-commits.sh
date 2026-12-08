@@ -7,6 +7,9 @@
 # (fidelity="truncate"), and its prompt keeps the commands that make the rewrite safe.
 # The run_complete hook in the workflow.toml of each of these workflows then takes the
 # checkpoints of the stages after the rewrite off the pushed branch (fidfab-history-tree trim).
+# Every way through the component takes the steward-in-progress label off the pull request,
+# which the steward's first stage put on (fidfab-pr-label; tests/test-pr-steward.sh has the
+# helper and that stage).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$here"
@@ -357,8 +360,8 @@ edges() { grep -E -- "$1" <<<"$code" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g'
   fail "$component: record must be reached only from green on context.pr_status=done, not: $(edges '->[[:space:]]*record([^A-Za-z0-9_.]|$)')"
 [[ "$(edges '->[[:space:]]*rewrite([^A-Za-z0-9_.]|$)')" == 'record -> rewrite' ]] ||
   fail "$component: rewrite must be reached only from record, not: $(edges '->[[:space:]]*rewrite([^A-Za-z0-9_.]|$)')"
-[[ "$(edges '^[[:space:]]*record[[:space:]]*->' | sort)" == $'record -> done   [condition="outcome=failed"]\nrecord -> rewrite' ]] ||
-  fail "$component: record must lead to rewrite, and to done when it fails, not: $(edges '^[[:space:]]*record[[:space:]]*->')"
+[[ "$(edges '^[[:space:]]*record[[:space:]]*->' | sort)" == $'record -> rewrite\nrecord -> unmark [condition="outcome=failed"]' ]] ||
+  fail "$component: record must lead to rewrite, and to unmark when it fails, not: $(edges '^[[:space:]]*record[[:space:]]*->')"
 # The tree check around the agent: record before it, verify after it on every outcome (an
 # unconditional edge, and one on failure, since a failed stage otherwise ends the run), and a
 # failed verify stops at the human gate instead of passing.
@@ -367,11 +370,24 @@ for want in 'script="fidfab-history-tree record"' 'script="fidfab-history-tree v
 done
 [[ "$(edges '^[[:space:]]*rewrite[[:space:]]*->' | sort)" == $'rewrite -> verify\nrewrite -> verify  [condition="outcome=failed"]' ]] ||
   fail "$component: rewrite must lead to verify only, on success and on failure, not: $(edges '^[[:space:]]*rewrite[[:space:]]*->')"
-[[ "$(edges '^[[:space:]]*verify[[:space:]]*->' | sort)" == $'verify -> alarm  [condition="outcome=failed"]\nverify -> done' ]] ||
-  fail "$component: verify must lead to alarm on failure and to done otherwise, not: $(edges '^[[:space:]]*verify[[:space:]]*->')"
+[[ "$(edges '^[[:space:]]*verify[[:space:]]*->' | sort)" == $'verify -> alarm  [condition="outcome=failed"]\nverify -> unmark' ]] ||
+  fail "$component: verify must lead to alarm on failure and to unmark otherwise, not: $(edges '^[[:space:]]*verify[[:space:]]*->')"
 grep -qE '^[[:space:]]*alarm[[:space:]]*\[shape=hexagon' <<<"$code" || fail "$component: alarm must be a human gate"
-[[ "$(edges '^[[:space:]]*green[[:space:]]*->[[:space:]]*[A-Za-z_]+[[:space:]]*$')" == 'green -> done' ]] ||
-  fail "$component: green needs its unconditional edge to done"
+[[ "$(edges '^[[:space:]]*green[[:space:]]*->[[:space:]]*[A-Za-z_]+[[:space:]]*$')" == 'green -> unmark' ]] ||
+  fail "$component: green needs its unconditional edge to unmark"
+# The steward-in-progress label comes off on every way to the end: unmark alone leads to done,
+# and to nothing else, on success and on failure (a failed stage otherwise ends the run, and
+# the label is not worth one), and done alone to exit. A history left as it was takes that
+# way (green and record, above), and so does an alarm a person acknowledged.
+grep -E '^[[:space:]]*unmark[[:space:]]*\[' <<<"$code" | grep -qF 'script="fidfab-pr-label remove"' ||
+  fail "$component: unmark must run fidfab-pr-label remove"
+want=$'unmark -> done\nunmark -> done   [condition="outcome=failed"]'
+[[ "$(edges '->[[:space:]]*done([^A-Za-z0-9_.]|$)' | sort)" == "$want" && "$(edges '^[[:space:]]*unmark[[:space:]]*->' | sort)" == "$want" ]] ||
+  fail "$component: unmark, and nothing else, must lead to done, on success and on failure, not: $(edges '->[[:space:]]*done([^A-Za-z0-9_.]|$)') / $(edges '^[[:space:]]*unmark[[:space:]]*->')"
+[[ "$(edges '->[[:space:]]*exit([^A-Za-z0-9_.]|$)')" == 'done -> exit' ]] ||
+  fail "$component: done alone must lead to exit, not: $(edges '->[[:space:]]*exit([^A-Za-z0-9_.]|$)')"
+[[ "$(edges '^[[:space:]]*alarm[[:space:]]*->[[:space:]]*unmark')" == 'alarm -> unmark  [label="[A] Acknowledge and end the run"]' ]] ||
+  fail "$component: an acknowledged alarm must lead to unmark, not: $(edges '^[[:space:]]*alarm[[:space:]]*->')"
 
 # The prompt: the commands that keep the rewrite from changing code or discarding commits.
 for want in 'git config merge.conflictstyle diff3' \

@@ -36,7 +36,11 @@ a Docker sandbox image and tests. Keep the following in mind.
   prompt, `fidfab-history-tree`, a workflow graph or the `[[run.hooks]]` of a `workflow.toml`
   (`validate-workflows.sh` runs it too). A workflow that imports `pr-steward.fabro` imports
   `logical-commits.fabro` as the steward's only successor, and its `workflow.toml` carries
-  the `run_complete` hook `fidfab-history-tree trim`.
+  the `run_complete` hook `fidfab-history-tree trim`. The pair also holds the
+  `steward-in-progress` label: the steward's first node puts it on the pull request (`mark`,
+  `fidfab-pr-label add`), and every way to the `done` of `logical-commits.fabro` leads through
+  the node that takes it off (`unmark`). Nothing reads the label, so each of the two has an
+  `outcome=failed` edge to where it leads anyway.
 - `tests/test-pipeline-order.sh` must pass after any change to a workflow graph or to a prompt
   that addresses a review (`validate-workflows.sh` runs it too). `small`, `medium` and `verify`
   run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
@@ -88,8 +92,8 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
-  `fidfab-pr-reply`, `fidfab-pr-wait`, `quote.jq`, `checks.jq`, the wait or backoff node of
-  `pr-steward.fabro` or a workflow graph's `stall_timeout`.
+  `fidfab-pr-reply`, `fidfab-pr-wait`, `fidfab-pr-label`, `quote.jq`, `checks.jq`, the mark,
+  wait or backoff node of `pr-steward.fabro` or a workflow graph's `stall_timeout`.
 - `tests/test-review-wrappers.sh` must pass after any change to `fidfab-codex-acp`,
   `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
 - `tests/test-fork-state.sh` must pass after any change to `fidfab-state`, to a helper that
