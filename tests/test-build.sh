@@ -10,9 +10,11 @@
 # the target is the one asked for or else the one the host's NVIDIA driver calls for, that
 # --nvidia without a driver warns, and that an nvidia build says whether Fabro's sandboxes
 # get the GPUs; that tests/test-image.sh runs an nvidia image under the NVIDIA runtime,
-# expecting a GPU, only where the host lists one; and that the Dockerfile's layers stand in the
-# order that keeps the build cache: what installs without an agent above the agents, and
-# docker/rootfs below the warm build. Stubs docker, claude, codex and nvidia-smi.
+# expecting a GPU, only where the host lists one; that CI's Image workflow names docker/**,
+# each test test-image.sh runs and the files those run among its paths; and that the
+# Dockerfile's layers stand in the order that keeps the build cache: what installs without an
+# agent above the agents, and docker/rootfs below the warm build. Stubs docker, claude, codex
+# and nvidia-smi.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -157,6 +159,23 @@ IMAGE_target=nvidia HOST_runtimes="io.containerd.runc.v2 nvidia-cdi nvidia-legac
 IMAGE_target=cpu image_check "test-image: cpu image -> the default runtime" default
 unset HOST_runtimes HOST_gpus
 
+# CI's Image workflow builds the image on a pull request that touches what the image is built
+# from, a test test-image.sh runs in it or a file beside it that such a test runs
+# ("$here/<file>"), each of which its paths name: a test added to test-image.sh without its
+# path there would change without a build.
+path_check() { # path
+  if sed -n '/^  pull_request:/,/^  [a-z_]*:$/p' .github/workflows/image.yml \
+    | sed -n '/^    paths:$/,/^    [a-z_-]*:/s/^ *- //p' | tr -d "\"'" | grep -qxF -- "$1"; then echo "ok   image.yml: a pull request that touches $1 builds the image"
+  else echo "FAIL image.yml: paths does not name $1"; fail=1; fi
+}
+image_tests="$(sed -n 's/.*&& tests=(\(.*\))$/\1/p' tests/test-image.sh)"
+: "${image_tests:?cannot read the tests test-image.sh runs by default}"
+path_check 'docker/**'; path_check tests/test-image.sh
+for t in $image_tests; do
+  path_check "tests/test-$t.sh"
+  for f in $(grep -oE '\$here/[A-Za-z0-9._-]+' "tests/test-$t.sh" | sort -u); do path_check "tests/${f#*/}"; done
+done
+
 # A host insteadOf rewrite of the URL reaches the build only when the rewritten URL is plain
 # HTTPS and reads anonymously; otherwise the SSH URL and the ssh-agent are kept. The git stub
 # answers the anonymous probe (which must not see the rewrite config) and is git otherwise.
@@ -193,7 +212,7 @@ done
 
 # build.sh names the target's stage with FIDFAB_TARGET and hands the nvidia stage the driver
 # version: the Dockerfile has a stage for each target build.sh takes and builds the one named.
-# Checked here because CI builds no image.
+# Checked here because CI builds the cpu target alone.
 for want in 'FROM base AS target-nvidia' 'FROM base AS target-cpu' 'FROM target-${FIDFAB_TARGET}'; do
   if grep -qxF "$want" docker/Dockerfile; then echo "ok   Dockerfile has $want"; else echo "FAIL Dockerfile lacks $want"; fail=1; fi
 done
@@ -313,9 +332,9 @@ skills_step_check "a ref without the directory -> fails, naming the ref" 1 \
   "planning-with-files OthmanAdi/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1" \
   PLANNING_WITH_FILES_REF=OthmanAdi/planning-with-files#26dd3ebf266a91e877470da4cc35f56fefa63cf1
 
-# The order of the Dockerfile's layers is what Docker's cache redoes after a change, and CI
-# builds no image, so the order is checked here: comments aside, every line with the first text
-# stands above the first line with the second.
+# The order of the Dockerfile's layers is what Docker's cache redoes after a change, and CI's
+# build of the image is a cold one, so the order is checked here: comments aside, every line
+# with the first text stands above the first line with the second.
 order_check() { # name, text of the lines that come first, text of the line that comes after
   local above below
   above="$(TEXT="$2" awk '!/^#/ && index($0, ENVIRON["TEXT"]) {n = NR} END {print n}' docker/Dockerfile)"
