@@ -11,8 +11,10 @@
 # fails here. What the settings have to be is for other tests to say (validate-workflows.sh,
 # test-logical-commits.sh, test-effort-levels.sh), but for the default of plans_dir, which the
 # policy names: each file's [run.inputs] has its workflow's, as tomllib reads the file. And the
-# description is the workflow's own: no two files have the same second line. No file has a
-# placeholder of this test's, which would compare equal to the line where common writes it.
+# description is the workflow's own: no two files have the same second line. The title and the
+# first local and remote examples name the workflow, the directory the file lies in. No file
+# has a placeholder of this test's, which would compare equal to the line where common writes
+# it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$here"
@@ -138,6 +140,18 @@ described() {
   done
 }
 
+# titled <workflow.toml...>: a "FAIL: ..." line for every file in which common does not
+# replace the name three times: in the title and in its first local and first remote example.
+# check_same passes four files that all name another workflow there, or all name none.
+titled() {
+  local f n
+  for f in "$@"; do
+    n="$(common "$f" | grep -cF '<the name of the workflow>')" || true
+    [[ "$n" == 3 ]] \
+      || echo "FAIL: $f: names $(basename "$(dirname "$f")") in $n of the title and its first local and remote examples, not in all three"
+  done
+}
+
 # placeheld <workflow.toml...>: a "FAIL: ..." line for every file that has a placeholder
 # common writes. common leaves the line as it is, so check_same passes a title or an example
 # that has the placeholder where the others have their name.
@@ -245,6 +259,9 @@ for w in medium small; do toml retitled "$w" "/^_version/a\\
 for w in medium verify; do toml third "$w" '6a\
 #   fabro run verify -I draft_pr=true\
 #   fabro run fideus-labs/fidfab:verify -I draft_pr=true'; done
+# The same wrong name in the title and the examples of every file: check_same passes it, titled
+# fails it.
+for w in large medium small verify; do toml nonexistent "$w" "1s/$w/nonexistent/;5s/run $w /run nonexistent /;6s/fidfab:$w /fidfab:nonexistent /"; done
 # The placeholder of the name in place of the name: check_same passes it, placeheld fails it,
 # and the other placeholders written into a file.
 toml placeholder medium
@@ -338,7 +355,7 @@ for w in large medium small; do toml lost "$w" '/^plans_dir/i\
 template = """
 /^plans_dir/a\
 """'; done
-got="$(cd "$fix" && for c in ok setting comment dropped copied title example remote renamed whole body own retitled third placeholder blank described undescribed plans roadmap notes suffix annotated quoted outside nested indented table spaced verbatim spelled eof first same string lost; do
+got="$(cd "$fix" && for c in ok setting comment dropped copied title example remote renamed whole body own retitled third nonexistent placeholder blank described undescribed plans roadmap notes suffix annotated quoted outside nested indented table spaced verbatim spelled eof first same string lost; do
   echo "$c:$(check_same "$c"/*/workflow.toml | sed -n 's|^FAIL: [^/]*/\([^/]*\)/workflow.toml differs from .*| \1|p' | tr -d '\n')"
 done)"
 want="ok:
@@ -355,6 +372,7 @@ body:
 own: small
 retitled: small
 third:
+nonexistent:
 placeholder:
 blank: small
 described:
@@ -398,6 +416,21 @@ toml broken medium; toml broken small 's/^_version = 1$/_version =/'
 got="$(cd "$fix" && defaults broken/*/workflow.toml 2>/dev/null)"
 [[ "$got" == "FAIL: broken/small/workflow.toml: python3 could not read it with tomllib"* ]] \
   || { echo "FAIL: self-test of an unreadable file; got:" >&2; echo "$got" >&2; exit 1; }
+# titled fails the file whose title or first example of either kind does not name its
+# workflow, and every file of nonexistent.
+got="$(cd "$fix" && for c in ok title example remote renamed own whole third nonexistent; do
+  echo "$c:$(titled "$c"/*/workflow.toml | sed -n 's|^FAIL: [^/]*/\([^/]*\)/workflow.toml: .*| \1|p' | tr -d '\n')"
+done)"
+want="ok:
+title: small
+example: small
+remote: small
+renamed: large medium small
+own: medium small
+whole:
+third:
+nonexistent: large medium small verify"
+[[ "$got" == "$want" ]] || { echo "FAIL: self-test of the names; got:" >&2; echo "$got" >&2; exit 1; }
 # described fails the file with another's description, and every file after the first when
 # none has one.
 got="$(cd "$fix" && for c in ok blank described undescribed; do
@@ -437,10 +470,10 @@ status=0
 fail() { echo "FAIL: $*" >&2; status=1; }
 
 # Every workflow has its workflow.toml, the files are one text, and each has its plans_dir, its
-# own description and no placeholder.
+# own description, its name and no placeholder.
 while read -r w; do fail "$w: the workflow has no workflow.toml"; done < <(tomlless .fabro/workflows)
 tomls=(.fabro/workflows/*/workflow.toml)
-out="$(check_same "${tomls[@]}"; defaults "${tomls[@]}"; described "${tomls[@]}"; placeheld "${tomls[@]}")"
+out="$(check_same "${tomls[@]}"; defaults "${tomls[@]}"; titled "${tomls[@]}"; described "${tomls[@]}"; placeheld "${tomls[@]}")"
 [[ -z "$out" ]] || { printf '%s\n' "$out" >&2; status=1; }
 
 [[ $status -eq 0 ]] && echo "workflow.toml: ${#tomls[@]} workflows OK"

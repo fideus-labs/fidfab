@@ -126,3 +126,12 @@
   "needs python3 with tomllib (Python 3.11 or later)" after Python's error. Its self-test puts
   a `python3` that fails first on `PATH`; making the function pass it, or changing its line,
   fails that self-test.
+- 2026-12-08: Deferred from the loop's last pass, then done: four files that name the same
+  wrong workflow in the title and the examples (`# fidfab \`nonexistent\`` in every file)
+  compared equal, since `common` replaces only the workflow's own name. That is a uniform
+  mistake, not drift, but nothing else caught it. New `titled`, beside `defaults`: `common`
+  must replace the name three times in each file, in the title and the first local and remote
+  examples. New fixture case `nonexistent` (the comparison passes it, `titled` fails all four),
+  and `titled`'s self-test runs over `title`, `example`, `remote`, `renamed` and `own` too.
+  Making `titled` always pass fails that self-test; the same wrong title in the four real files
+  fails the test.
