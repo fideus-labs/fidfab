@@ -29,7 +29,7 @@
 // .fidfab/reviews/pr-status.md, which only the latest status visit writes, so a
 // listing the human rejected never reaches an agent through the preamble.
 //
-// mark puts the steward-in-progress label on the pull request before the first
+// mark puts the stewarding label on the pull request before the first
 // status check (fidfab-pr-label). logical-commits.fabro, which every workflow
 // imports as the steward's only successor, takes it off after the history
 // rewrite: while the label is on, the run still pushes to the branch and will
@@ -40,7 +40,7 @@ digraph PRSteward {
   start [shape=Mdiamond, label="Start"]
   exit  [shape=Msquare,  label="Exit"]
 
-  mark    [label="Label the PR steward-in-progress", script="fidfab-pr-label add", retry_policy="none"]
+  mark    [label="Label the PR stewarding", script="fidfab-pr-label add", retry_policy="none"]
   status  [label="PR status", script="FIDFAB_STEWARD_GATE={{ inputs.steward_gate }} fidfab-pr-status",
            output_schema="routing", retry_policy="linear", max_visits=200]
   steward [label="Steward PR (Claude opus)", class="claude opus git",

@@ -37,7 +37,7 @@ a Docker sandbox image and tests. Keep the following in mind.
   (`validate-workflows.sh` runs it too). A workflow that imports `pr-steward.fabro` imports
   `logical-commits.fabro` as the steward's only successor, and its `workflow.toml` carries
   the `run_complete` hook `fidfab-history-tree trim`. The pair also holds the
-  `steward-in-progress` label: the steward's first node puts it on the pull request (`mark`,
+  `stewarding` label: the steward's first node puts it on the pull request (`mark`,
   `fidfab-pr-label add`), and every way to the `done` of `logical-commits.fabro` leads through
   the node that takes it off (`unmark`). Nothing reads the label, so each of the two has an
   `outcome=failed` edge to where it leads anyway.

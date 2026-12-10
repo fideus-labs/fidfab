@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fidfab-pr-label — put the steward-in-progress label on the pull request of this branch, or
+# fidfab-pr-label — put the stewarding label on the pull request of this branch, or
 # take it off.
 #
 # Usage: fidfab-pr-label add | remove
@@ -17,7 +17,7 @@
 # the one the history rewrite was recorded on. The graphs lead on from a failed stage: the
 # label is a notice, nothing reads it.
 set -euo pipefail
-label=steward-in-progress
+label=stewarding
 case "${1:-}" in add | remove) ;; *) echo "usage: fidfab-pr-label add | remove" >&2; exit 2 ;; esac
 
 # A detached HEAD (a rewrite stopped mid-rebase) names no branch, and gh would look for one
@@ -49,7 +49,7 @@ for try in 1 2 3; do
   fi
   number="$(jq -r .number <<<"$pr")"
   # The label as the pull request has it, empty when it has not: GitHub tells labels apart
-  # without regard to case, so a repository's Steward-In-Progress is this one.
+  # without regard to case, so a repository's Stewarding is this one.
   on="$(jq -r --arg l "$label" '[.labels[]?.name | select(ascii_downcase == $l)][0] // empty' <<<"$pr")"
 
   if [[ "$1" == add ]]; then

@@ -39,8 +39,8 @@ components.
    `.fidfab/` as it was then ([Forks](#forks)).
 4. opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites the title and
    body from the actual diff and task context.
-5. The pull request gets the label `steward-in-progress`, which stays on until the history
-   rewrite is over ([The steward-in-progress label](#the-steward-in-progress-label)).
+5. The pull request gets the label `stewarding`, which stays on until the history
+   rewrite is over ([The stewarding label](#the-stewarding-label)).
    A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
    waits and repeats until the PR is quiet and green. The wait (`fidfab-pr-wait`) ends when a
    review is submitted, the PR gets a merge conflict, or a check suite completes and a check
@@ -302,9 +302,9 @@ What it leaves behind:
 - The per-stage checkpoints are no longer on the branch on GitHub, which Fabro reads to fork
   or rewind a run, so going back to an earlier stage of that run may no longer work.
 
-### The steward-in-progress label
+### The stewarding label
 
-A pull request a run is still at work on carries the label `steward-in-progress`. The
+A pull request a run is still at work on carries the label `stewarding`. The
 steward's first stage puts it on, right after the pull request is opened
 (`fidfab-pr-label add`), and the stage after the history rewrite takes it off
 (`fidfab-pr-label remove`). In between the run pushes to the branch (a checkpoint after every
@@ -317,7 +317,7 @@ alarm of a rewrite that did not verify, and the head of the branch still moves f
 seconds after it comes off (below). Whatever merges or builds on the label's removal, such as
 a workflow on `unlabeled`, should wait for the end of the run and still go by the checks and
 the reviews, as it would without the label.
-`gh pr list --label steward-in-progress` lists them.
+`gh pr list --label stewarding` lists them.
 
 - A repository without the label gets it, yellow and with a description. One of that name
   you created yourself is used as it is, with your colour and description, in whatever case
@@ -337,7 +337,7 @@ the reviews, as it would without the label.
   pull request and succeeds (or fails, in a fork that starts after the history rewrite was
   recorded on the branch of the run it was forked from). If you finish the pull request
   yourself or in a fork, remove the label with
-  `gh pr edit <number> --remove-label steward-in-progress`.
+  `gh pr edit <number> --remove-label stewarding`.
 - The label is a notice: no stage reads it. GitHub is asked three times, 10 s apart, each
   time with the labels read afresh. One that cannot be set or removed (a token that may not
   label, an image built before `fidfab-pr-label`, GitHub failing all three times, a rewrite
@@ -348,6 +348,13 @@ the reviews, as it would without the label.
   `pull_request` without listing activity types do not run on them; one that lists them
   gets a run from each.
 - The label stays in the repository when it is on no pull request.
+- Until 2026-12-10 the label was `steward-in-progress`. The name is in the image's
+  `fidfab-pr-label`, so an image built before then still sets and removes that one, whatever
+  the stage is called, until it is rebuilt (`docker/build.sh`). Neither helper knows the
+  other's name. A run takes off the label it put on as long as it ends in the image it began
+  in; one that the older image labelled and the rebuilt one finishes (a rewind after the
+  rebuild, say) keeps `steward-in-progress`. Remove that one as above, and delete the
+  repository's old label once no pull request has it (`gh label delete steward-in-progress`).
 
 ### Interactive Claude Code session first, then the factory
 

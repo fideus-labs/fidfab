@@ -7,7 +7,7 @@
 # (fidelity="truncate"), and its prompt keeps the commands that make the rewrite safe.
 # The run_complete hook in the workflow.toml of each of these workflows then takes the
 # checkpoints of the stages after the rewrite off the pushed branch (fidfab-history-tree trim).
-# Every way through the component takes the steward-in-progress label off the pull request,
+# Every way through the component takes the stewarding label off the pull request,
 # which the steward's first stage put on (fidfab-pr-label; tests/test-pr-steward.sh has the
 # helper and that stage).
 set -euo pipefail
@@ -375,7 +375,7 @@ done
 grep -qE '^[[:space:]]*alarm[[:space:]]*\[shape=hexagon' <<<"$code" || fail "$component: alarm must be a human gate"
 [[ "$(edges '^[[:space:]]*green[[:space:]]*->[[:space:]]*[A-Za-z_]+[[:space:]]*$')" == 'green -> unmark' ]] ||
   fail "$component: green needs its unconditional edge to unmark"
-# The steward-in-progress label comes off on every way to the end: unmark alone leads to done,
+# The stewarding label comes off on every way to the end: unmark alone leads to done,
 # and to nothing else, on success and on failure (a failed stage otherwise ends the run, and
 # the label is not worth one), and done alone to exit. A history left as it was takes that
 # way (green and record, above), and so does an alarm a person acknowledged.
