@@ -53,7 +53,26 @@ components.
    check counts as green only once its head is a minute old: until then CI may not have
    reported yet. By default you screen each round of review comments before an agent reads
    them and approve the replies before they are posted
-   ([Review comments are untrusted](#review-comments-are-untrusted)).
+   ([Review comments are untrusted](#review-comments-are-untrusted)). A thread often repeats
+   a finding one of the run's reviews decided before the pull request was opened (the
+   CodeRabbit app comments on the diff the CodeRabbit CLI reviewed): the steward reads the
+   run's review records (`.fidfab/reviews/*-response.md`, `.fidfab/reviews-<n>/` for the
+   review loop's earlier passes, the personal-data decision, and the coverage check's record
+   of behaviour left untested on purpose), names that review and its decision in the reply,
+   and decides again on the code as it is now. These records are the run's own:
+   `fidfab-bootstrap` fails a run whose branch tracks a file in `.fidfab/`, which
+   `.git/info/exclude` would not keep out. It checks when the run starts. A file in `.fidfab/`
+   that the base branch gains while the run goes on would come in with a rebase, which
+   overwrites an ignored record of the same name without a word. A rebase also replays the
+   branch's own commits, and a branch that once tracked `.fidfab/` and then took it off
+   (as `fidfab-bootstrap` asks) has a commit that writes such a record and one that deletes
+   it. So the steward checks the base branch, and the commits a rebase would replay, before
+   it brings the base in, for a merge conflict or for a CI fix that needs it. While either
+   holds a file in `.fidfab/`, the steward leaves a merge conflict to you: it says so in its
+   log and, once, in a comment on the pull request, and comes back to the conflict after each
+   wait. Remove the file from the base branch (`git rm -r --cached .fidfab`, then commit and
+   push the removal), or rewrite the branch so that none of its commits touches `.fidfab/`,
+   and its next round rebases.
 6. When the steward leaves the PR green and quiet, opus rewrites the branch's commits (Fabro's
    per-stage checkpoints and the fixes made along the way) into logically related commits with
    meaningful messages, without changing the code, and force-pushes the pull request branch
@@ -217,8 +236,11 @@ two gates:
    No agent has read the comments at this point. Choose **[A]** to let the steward address
    them, or hide (minimize) or resolve a comment on GitHub and choose **[R]** to list again;
    hidden comments are left out of the listing.
-2. **Approve.** The steward (opus) works only from that listing, commits locally and drafts a
-   reply per thread. `fidfab-pr-reply --preview` shows each reply, whether it resolves the
+2. **Approve.** The steward (opus) works only from that listing and the run's own review
+   records (its review stages wrote them from the diff, not from the pull request; nothing
+   written from the pull request takes their names), commits locally and drafts a reply per
+   thread.
+   `fidfab-pr-reply --preview` shows each reply, whether it resolves the
    thread, the unpushed commits and their diff, and flags (NOT POSTABLE) replies it would
    refuse and a push that fails a dry run (`git push --dry-run`; GitHub can still reject the
    real push, for example by branch protection). Choose **[P]** to push and post, or type what
