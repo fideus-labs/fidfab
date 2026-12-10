@@ -42,13 +42,36 @@ a Docker sandbox image and tests. Keep the following in mind.
   the node that takes it off (`unmark`). Nothing reads the label, so each of the two has an
   `outcome=failed` edge to where it leads anyway.
 - `tests/test-pipeline-order.sh` must pass after any change to a workflow graph or to a prompt
-  that addresses a review (`validate-workflows.sh` runs it too). `small`, `medium` and `verify`
+  that addresses a review or answers a review thread, `pr-steward.fabro`, a `fidfab-pr-*`
+  helper, `quote.jq` or `checks.jq` (`validate-workflows.sh` runs it too).
+  `small`, `medium` and `verify`
   run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
   CodeRabbit review, the security review, the personal-data audit, commit and PR, the steward and
   the history rewrite, in that order; the Codex, Claude and CodeRabbit reviews are one stage of
   the workflow graph, the review loop (`review-loop.fabro`);
   the prompt that addresses a review names the response record of every review before it, and
-  those of the loop include `partials/earlier-passes.md`.
+  those of the loop include `partials/earlier-passes.md`. The steward answers review threads
+  after every review, so the two texts that show it a thread (`partials/steward-replies.md`
+  and the branch of `pr-steward.md` without the gate) name, in the same words, the records of
+  all of them by the pattern of their names, `.fidfab/reviews/*-response.md`, the folders
+  `.fidfab/reviews-<n>/`, and by their own names the two records of a decision the pattern
+  does not take, the personal-data decision (`personal-data-decision.md`) and the coverage
+  check's `coverage.md` (behaviour left untested on purpose, and why), and tell it to read them
+  and, for a thread that repeats a finding one of them decided, to name the review and its
+  decision in the reply and decide again on the code as it is now.
+  The record of a new review takes a name that ends in `-response.md`. The test checks
+  this only for names with `response` in them; it does not see a record named without the word.
+  The gated steward reads these records without a person screening them, so nothing written
+  from the pull request or by the steward takes such a name or goes into
+  `.fidfab/reviews-<n>/`: the test fails when the steward's prompts or a partial they include,
+  `partials/workspace.md` as well (outside that paragraph), `pr-steward.fabro`, the
+  `fidfab-pr-*` helpers or their jq name one of them. Of the prompts `pr-steward.fabro` names,
+  only `pr-steward.md` carries that paragraph; the others include `partials/steward-replies.md`.
+  A rebase overwrites an ignored file without a word, so the steward's merge-conflict step
+  checks the fetched base branch, and the branch's commits a rebase would replay, for
+  `.fidfab/` before it rebases onto it, and when it finds a file there leaves the conflict to
+  a person and says so on the pull request (`gh pr comment`); its CI step brings the base in
+  only that way.
 - `tests/test-review-loop.sh` must pass after any change to `review-loop.fabro`,
   `fidfab-review-loop`, `codex-review.fabro`, `coderabbit-review.fabro` or
   `scripts/sync-components.sh` (`validate-workflows.sh` runs it too). The loop reviews again
