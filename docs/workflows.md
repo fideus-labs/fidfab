@@ -248,14 +248,58 @@ two gates:
 
 Posting is done by `fidfab-pr-reply`, not the agent. It accepts only threads from the
 screened listing and replies short enough to show in full in the preview (20000 characters),
-and marks each reply so later rounds know the thread awaits its reviewer.
+and marks each reply so later rounds know the thread awaits its reviewer. GitHub may take a
+reply whose answer gh never gets: the helper reads the thread again after a reply fails (up to
+three times, 10 s apart, until a read goes through), and before each reply, and does not post a
+reply a second time to a thread that already has it among the comments after the last one listed,
+whether last or followed by a reviewer's answer (another reply to such a thread, an operator's
+follow-up, is posted, and so is the same text from before the listing). Where newer comments follow
+a reply an earlier run posted, it resolves the thread no more: the next round lists them. Nor does
+it resolve or answer a thread with any other comment published since the listing, which neither
+the steward nor, gated, you have read: it holds that reply back, and the next round lists the thread
+with the comment, for a new reply and approval. Published, not written: a comment of a review keeps
+the time it was drafted, but nobody else sees it before the review is submitted, so both helpers go
+by when each comment was published, the listing's order and its "(last reply is ours)" included. So
+it holds back every reply where the listing does not say when each thread's last comment was
+published (one from an older `fidfab-pr-status`, which a fork may restore). It takes
+back the resolution it made of a thread whose reply
+it could not post and does not find there, so that a later round lists the thread again rather
+than leave it resolved without an answer; a thread resolved before it ran (its reviewer did,
+after the listing) stays resolved, and is not resolved again, which a token that may reply but
+not resolve would fail at. GitHub may also resolve a thread whose answer gh never
+gets: after a resolution fails, the helper reads the thread again (the same three tries) and,
+finding it resolved, goes on to the reply; where that read finds a comment made since the
+listing, not ours, it takes the resolution back and holds the reply back, as it does when its
+first read finds one; where no read goes through, it takes back the
+resolution it may have made. A resolution that fails shows GitHub's answer beside gh's
+error, since only the answer has the error's type (`FORBIDDEN` for a token that may not
+resolve threads).
 Fixes for failing CI and merge conflicts still push without a gate (that step is not shown any
 comment text), and top-level PR comments and review summaries are not passed to the agent in gated mode (relay
 them through the approval feedback).
 
-For a private repository where every commenter is trusted, run with `-I steward_gate=false`
-(or change the default in your copy of `workflow.toml`). The steward then reads, replies to and
-resolves threads itself, as before.
+For a private repository where every commenter is trusted, run with `-I steward_gate=false` (or
+change the default in your copy of `workflow.toml`). The steward then reads the threads without a
+screen, and runs `fidfab-pr-reply` itself, without an approval. The order is the same: it commits
+its fixes, and the helper pushes them, then resolves each thread, then replies. A push GitHub
+rejects therefore resolves and answers nothing, and a later round lists the threads again; a push it
+rejects for what a commit changes (a workflow file, without the `workflow` scope) never goes
+through, so the steward takes that change out, answers its thread unresolved and leaves the change
+to a person, and makes its other replies name the new hashes that rewrite gives the commits, and none a commit it dropped. A thread answered and left unresolved keeps the pull request from done until its
+reviewer resolves it, so the steward does that with a thread it fixed, or whose point it showed
+with evidence does not hold, only when GitHub refuses to resolve it (the token may not), or when its
+resolution failed in an earlier round too with an error that is not a server or network error or a
+timeout; after such a failure, which may pass, it leaves the thread unanswered for a later round to
+list again, however often it comes back, as it does a thread that cannot be read, or whose reply
+fails, twice, so that the replies after it are posted.
+Where the helper could not take back the resolution of a reply that failed, or one it could not tell
+took, or the thread was resolved before, no later round lists the thread: the steward tries that
+reply once more after the others, and failing that names the thread in its log and summary as
+resolved without its reply. So does a thread resolved over a comment made since the listing: the
+helper keeps that reply and stops, where it holds back one to an open thread. A reply the helper has
+not posted yet (the steward hit a usage limit before trying it again) keeps the pull request from
+done: `fidfab-pr-status` lists it as not posted, keeps its thread in the listing the helper checks
+replies against, and sends the steward back, which keeps it beside its new replies.
 
 ### Commit history
 

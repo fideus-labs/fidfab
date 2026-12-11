@@ -18,7 +18,9 @@ thread.
 - Write the replies to `.fidfab/reviews/steward-replies.json`, replacing any earlier file:
   a JSON array of `{"thread": "<id from the listing>", "body": "<reply>", "resolve": true}`.
   The body describes the approach taken, or the evidence for not changing anything.
-  Set `"resolve": true` only for threads you actually addressed.
+  A thread is addressed when you fixed it or showed with evidence that its point does not
+  hold: set `"resolve": true` for both, and `false` only for a thread you leave to its
+  reviewer (a point you could not settle, or a change left to a person).
 - A thread can repeat a finding that a review of this run decided before the pull request
   was opened; the CodeRabbit app, for one, comments on the diff the CodeRabbit CLI reviewed.
   Those decisions are in the response records, `.fidfab/reviews/*-response.md`, and for the
