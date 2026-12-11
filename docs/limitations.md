@@ -45,6 +45,17 @@
   between the steward's start and the end of the history rewrite, also when a `fabro fork`
   of that run, a new run on a branch of its own, gets to the end, and when the stage that
   removes it fails ([The steward-in-progress label](workflows.md#the-steward-in-progress-label)).
+- The steward's hold of its drafted commits (`fidfab-pr-commits`) has not run in a live run
+  yet: it is tested against local repositories that stand in for GitHub. It is a command the
+  draft and revise agents run as their last step, so the work of a stage that skips it, fails
+  before it or changes the checkout after it is pushed with Fabro's checkpoint all the same,
+  with the held commits a revise stage had put back when it failed;
+  the reply preview, which a failed draft or revise leads to, lists that work as already on
+  the branch. The held commits travel in the
+  run's git notes on origin, which anyone who can read the repository can read and GitHub's push
+  protection does not scan, from the end of the stage that drafted them, approved or not, until
+  the notes are deleted
+  ([Review comments are untrusted](workflows.md#review-comments-are-untrusted)).
 - The ungated steward (`steward_gate=false`) has not posted through `fidfab-pr-reply` in a live run
   yet. Probe runs (Fabro 0.423, the `local` environment, a stand-in ACP agent) showed the prompt
   each setting of the gate renders, and the helper is tested against a stubbed `gh`. In three
