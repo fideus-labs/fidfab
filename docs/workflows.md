@@ -200,7 +200,7 @@ the preflight found, is not taken, so the security audit runs on every diff.
 A stopped run goes on with `fabro fork <run> [checkpoint]` or `fabro rewind`. Either starts a
 fresh sandbox, cloned at the checkpoint, with the secrets as they are now. What `.fidfab/` held at
 that checkpoint (`run.env`, the reviews and the records of reviews that could not run, the review
-loop's earlier passes and its count) comes with it:
+loop's earlier passes and its count, the commits the steward holds back for approval) comes with it:
 - After each stage, `fidfab-state save` notes the stage's checkpoint with a tarball of `.fidfab/`
   and pushes it to origin as `refs/notes/fidfab/<run id>`. It runs as a `stage_complete` and
   `stage_failed` hook in each `workflow.toml`. `.fidfab/` stays out of the checkpoints through
@@ -238,13 +238,102 @@ two gates:
    hidden comments are left out of the listing.
 2. **Approve.** The steward (opus) works only from that listing and the run's own review
    records (its review stages wrote them from the diff, not from the pull request; nothing
-   written from the pull request takes their names), commits locally and drafts a reply per
-   thread.
-   `fidfab-pr-reply --preview` shows each reply, whether it resolves the
-   thread, the unpushed commits and their diff, and flags (NOT POSTABLE) replies it would
-   refuse and a push that fails a dry run (`git push --dry-run`; GitHub can still reject the
-   real push, for example by branch protection). Choose **[P]** to push and post, or type what
-   to change; the steward revises and you see the new preview.
+   written from the pull request takes their names), commits its changes and drafts a reply
+   per thread. Fabro pushes the branch to the pull request after every stage, so the
+   stage ends by taking its commits off the branch again (`fidfab-pr-commits hold`, into
+   `.fidfab/reviews/steward-commits.bundle`). `fidfab-pr-reply --preview` shows each reply,
+   whether it resolves the thread, the held commits and the diff approving makes on the branch
+   (the tree the trial below ends with against HEAD, so a change to a file the branch has moved
+   since shows where it lands; the commits' own diff where they do not apply), and flags (NOT POSTABLE)
+   replies it would refuse (replies older than your last typed feedback among them: a revise
+   stage that failed before it wrote its own leaves the earlier ones, and typed feedback revises
+   again; and replies a draft or revise wrote before it failed, which its failure edge records in
+   `.fidfab/reviews/steward-unfinished`, since they may describe work it did not finish), held commits it cannot read or that no longer apply to the branch
+   (tried as the approval puts them back, one merge per commit in git's object store, without
+   touching the checkout), files git does not track that putting them back would overwrite,
+   held commits whose messages and file list or diff are longer than the preview shows (the
+   approval publishes all of it: have the steward hold less at a time),
+   a checkout on another branch than the one whose pull request the threads were listed for
+   (a fork's, which neither approving nor typed feedback changes: stop the run; where
+   `pr-head` names no branch, as an older image wrote it, the run's branch from `run.env`
+   stands in), an `origin` that pushes to other URLs than the one it fetches from
+   (`remote.origin.pushurl`, `url.<base>.pushInsteadOf`, a second `remote.origin.url`) and a
+   push that fails a dry run (`git push --dry-run`; GitHub can still reject the real push, for
+   example by branch protection). The push goes to the branch on `origin` by name, whatever push remote the
+   checkout's configuration names, and no reply is posted unless a fetch then shows origin's
+   branch contains the commits (at their tip, or moved on since by another push). A push origin refuses (push protection for a secret, a workflow file the token
+   may not change, a branch rule: none of them shows in a dry run) posts nothing and holds the
+   commits again (unless the hold refuses too, as it does where GitHub's branch moved on and the
+   push was refused for that: then they stay on the branch, and its next checkpoint pushes them
+   if it can), and the preview gives git's message while they are the commits it refused,
+   with a reminder that the commits are on origin already in the run's notes (`refs/notes/fidfab/<run id>`,
+   which push protection does not scan; see below) and how to delete those. So
+   it does where the commits could not be put back: the approval moves the checkout once, to the
+   last of them, and refuses before it changes anything to overwrite a file git does not track
+   (one generated again where a held commit tracks it) or a submodule's own changes. Such a
+   refusal, and one the preview flagged, leads back to the preview however often it happens; a
+   failure the preview does not explain (a reply GitHub rejects) fails the stage, which leads
+   there as well, and a stage that fails three times with the same error ends the run (Fabro's
+   limit).
+   Choose **[P]** to put the held commits on the branch, push and post, or type
+   what to change; the steward gets the held commits back, revises, holds them again, and you
+   see the new preview.
+
+Held commits are not on the pull request, and no CI runs on them, until you choose **[P]**.
+What the hold does not do:
+
+- It is a command the agent runs as the last step of its stage, since nothing comes between
+  an agent's stage and Fabro's checkpoint of it. What a stage leaves on the branch all the
+  same (an agent that skipped the command, a change made after it, a stage that failed
+  half-way) is pushed with the checkpoint. That includes the commits a revise stage had put
+  back before it failed, the ones you typed feedback on: a draft or revise stage that fails
+  goes on to the preview, not to the end of the run. The preview lists it apart, under ALREADY
+  ON THE BRANCH: every commit that changed files on the branch since the threads were listed, also
+  when together they change nothing (a commit and its revert). That list stops at 20000
+  characters and says how many more it did not show; read the rest with `git log --stat` on the
+  branch. Neither approving nor typed
+  feedback takes that off the pull request; ask for a commit that reverts it. A push of
+  Fabro's that failed only warns, and its next checkpoint pushes again: the hold leaves such a
+  checkpoint on the branch, with what lies below it, and holds the commits above it (a
+  checkpoint has the subject `fabro(<run>): …` and that run's `Fabro-Run:` trailer, and one
+  date for author and committer; the trailer alone is on every commit the history rewrite left,
+  and a cherry-pick of another run's checkpoint has subject and trailer too, but keeps the
+  author date of the commit it copies, as an amend and a rebase do). Where its
+  own fetch fails, it holds the commits above the branch's newest checkpoint all the same,
+  since the checkpoint's push may get through. The
+  preview fetches the branch and names the commits GitHub does not have yet, or says it could
+  not tell. The approved commits of a publish that failed half-way are listed there too.
+  The list catches an agent that forgot, not one set on hiding its work: the agent holds the
+  run's token, and can write the record the preview compares the branch with.
+- A change made after the hold can keep the held commits from applying to the branch. The
+  preview says so, and typed feedback has the steward put them back by hand
+  (`fidfab-pr-commits restore` says how). The held commits are those of the bundle, above the
+  commit it requires (where the hold left the branch), not all the branch lacks: on a branch
+  rewritten since, that would also be what the hold left on it, which the rewrite replaced.
+- The held commits and the drafted replies lie in `.fidfab/`, and a copy of it goes to origin
+  as a git note with every checkpoint ([Forks](#forks)). On a public repository they can be
+  read there before you approve them. A note is not a branch: the pull request does not show
+  it, and the pull request's CI does not check it out. Nor does GitHub's push protection look
+  into it (a compressed tarball): a secret in a held commit is on origin before you see it,
+  where push protection would refuse the commit itself, and it stays in the notes of the
+  checkpoints before a revise that takes it out. Rotate the secret at once, and once the run is
+  over delete the run's notes (`git push origin --delete refs/notes/fidfab/<run id>`): while it
+  runs, every stage pushes them again. A fork has its own run ID, and the run it forked from
+  keeps its notes: delete those of every run that held the commit, the one a fork restored it
+  from included, once none of them is to be forked again. The command sends the deletion where
+  `origin` pushes now (`git remote get-url --push --all origin`): if that is not the repository
+  the run pushed to, name that repository in place of `origin`. Where `origin` pushes to other URLs than it fetches from,
+  the notes are kept in the sandbox and not pushed (and a fork then starts without `.fidfab/`).
+- A held commit that moves a submodule (a pointer update) moves the submodule's checkout back
+  with the branch, else the checkpoint would push the new pointer; putting it back moves the
+  checkout on again. The hold refuses while a submodule has changes of its own, an untracked
+  file included. The restore refuses only changes its checkout cannot keep (a tracked edit to
+  a file the move changes); a submodule with nothing but an untracked file is moved, and the
+  file stays.
+- Held commits get new hashes when they are put on the branch, so the replies describe a
+  change and do not cite its commit.
+- An image built before `fidfab-pr-commits` lacks the command, and cannot hold: the prompt
+  then has the agent change and commit nothing, and say so. Rebuild the image.
 
 Posting is done by `fidfab-pr-reply`, not the agent. It accepts only threads from the
 screened listing and replies short enough to show in full in the preview (20000 characters),
@@ -315,9 +404,10 @@ discarding anyone's work or hiding work nobody approved:
   its label as `context.pr_status`; an image built before that sets no key, and the rewrite is
   skipped until you rebuild it). When the steward stops for another reason (no pull request,
   or an incomplete reply preview), the history is left as it is. After an incomplete
-  preview, Fabro's checkpoint push has already published the commits drafted for replies a
-  human has not approved; a rewrite would fold them into the reviewed commits, where they could
-  no longer be told apart or reverted on their own;
+  preview, the commits drafted for replies a human has not approved are held back, off the
+  branch, unless their stage did not hold them: those Fabro's checkpoint push has published,
+  and a rewrite would fold them into the reviewed commits, where they could no longer be
+  told apart or reverted on their own;
 - it rebases onto the merge base with the pull request's base branch, not onto its tip, and
   pushes only when the tree is identical to the one that was reviewed (the same tree id) and
   the work tree is clean (`git status --porcelain --untracked-files=all` succeeds and prints

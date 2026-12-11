@@ -11,8 +11,9 @@
 # ended (logical-commits.fabro rewrites the history only after "done").
 # The same text goes to .fidfab/reviews/pr-status.md, the copy later steward stages read, and
 # the thread ids to .fidfab/reviews/pr-threads.json, which fidfab-pr-reply checks replies against.
-# The pull request's head commit goes to .fidfab/reviews/pr-head: fidfab-history-tree record
-# binds the history rewrite to the commit this check cleared.
+# The pull request's head commit goes to .fidfab/reviews/pr-head, and the branch it was read for
+# to the line after it: fidfab-history-tree record binds the history rewrite to the commit this
+# check cleared, and fidfab-pr-reply posts the replies to its threads only from that branch.
 # In gated runs the thread text is listed only when the label is review (a human screens it).
 #
 #   done     no unresolved threads, no merge conflicts, every check concluded successfully
@@ -97,7 +98,9 @@ done
 number="$(jq -r .number <<<"$pr_json")"
 url="$(jq -r .url <<<"$pr_json")"
 mergeable="$(jq -r .mergeable <<<"$pr_json")"          # MERGEABLE | CONFLICTING | UNKNOWN
-jq -r '.headRefOid // empty' <<<"$pr_json" > "$out/pr-head"
+# The head's line even when it is empty: its readers take line 1 for the head, and the branch
+# there is a revision too, which would pass where no head must fail.
+printf '%s\n%s\n' "$(jq -r '.headRefOid // empty' <<<"$pr_json")" "$branch" > "$out/pr-head"
 checks_total="$(jq '[.statusCheckRollup[]?] | length' <<<"$pr_json")"
 # checks.jq says which checks count as failed and as pending; fidfab-pr-wait counts with it too.
 checks_failed="$(jq -L "$lib" 'include "checks"; [.statusCheckRollup[]? | select(failed)] | length' <<<"$pr_json")"
