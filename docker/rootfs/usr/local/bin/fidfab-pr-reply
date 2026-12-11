@@ -9,8 +9,24 @@
 #   [{"thread": "<review thread id>", "body": "<reply>", "resolve": true | false}, ...]
 # Only threads in .fidfab/reviews/pr-threads.json (the listing fidfab-pr-status produced and
 # the human screened) are accepted. Each entry is removed once its reply is posted, so a retry
-# after a failed reply does not repeat the replies already posted.
+# after a failed reply does not repeat the replies already posted, and a thread that already
+# has the same reply of ours since the listing gets it no second time, nor a resolution over
+# the comments after it. A thread with any other comment since the listing (one the steward has
+# not read) gets neither: its entry is removed, and the next listing shows the thread with that
+# comment; resolved, the thread is in no listing, so the entry stays and the helper stops. Each step stops it when it fails (push, resolve, reply), and a reply
+# it could not post, nor finds in the thread after the failure, takes back its thread's
+# resolution, unless the thread was resolved before it ran (such a thread is not resolved
+# again); so does a resolution that failed, unless a read finds that it took, which the reply
+# follows. A reply that does not resolve its thread reopens it first if it is resolved (a run
+# whose taking back failed, and whose fix a rebase then dropped), so the reviewer sees it.
+# With steward_gate=false nobody screens or approves, and the steward runs this itself
+# (prompts/pr-steward.md): there too a thread is resolved and answered only after the push.
 set -euo pipefail
+# Every path here is relative to the checkout's top level, and the ungated steward runs this
+# from its own shell, which may be in a subdirectory: elsewhere it would find no replies and
+# post nothing, and a restore would unpack .fidfab/ there.
+top="$(git rev-parse --show-toplevel)"
+cd "$top"
 [[ -f .fidfab/run.env ]] || fidfab-state restore || true   # a fork starts without .fidfab/
 [[ -f .fidfab/run.env ]] && set -a && . .fidfab/run.env && set +a
 lib="$(dirname "$(readlink -f "$0")")/../lib/fidfab"
@@ -38,6 +54,53 @@ problems() {
 }
 
 quote() { jq -Rrs -L "$lib" --argjson max "$1" 'include "quote"; quote($max)'; }
+
+# Prints "<resolved> <ours>": whether $thread is resolved on GitHub now (true or false), and
+# where $body by us is among the comments published after the thread's last one in the listing
+# ($after), in the order they were published: last, earlier (newer comments follow it), or, when
+# it is not there, newer (comments not ours, without our marker, were published since the
+# listing) or none. Published, as fidfab-pr-status orders them: a comment of a pending review
+# keeps the time it was drafted as its createdAt, and nobody saw it before the review was
+# submitted. GitHub may take a reply whose answer never reaches gh, and a reviewer may answer it
+# before the thread is read again, so not only the last comment counts; an older reply of the
+# same text, from before the listing, does not. Fails when the thread cannot be read. Another
+# reply of ours to such a thread is posted. Line ends and surrounding white space do not count,
+# in case GitHub normalises them.
+# shortcut: the latest 100 comments; with more than that since the listing, all it reads are newer,
+# which hold the reply back unless every one of them is ours.
+look() {
+  gh api graphql -f query='query($t:ID!){ node(id:$t){ ... on PullRequestReviewThread { isResolved comments(last:100){ nodes { viewerDidAuthor body publishedAt } } } } }' \
+    -f t="$thread" | jq -r --arg b "$body" --arg after "$after" --arg m "$marker" 'def norm: gsub("\r"; "") | sub("^\\s+"; "") | sub("\\s+$"; "");
+      .data.node as $n | ([$n.comments.nodes[] | select(.publishedAt > $after)] | sort_by(.publishedAt)) as $new
+      | ([$new[] | .viewerDidAuthor and ((.body | norm) == ($b | norm))] | rindex(true)) as $i
+      | "\($n.isResolved == true) \(if $i == ($new | length) - 1 then "last" elif $i != null then "earlier"
+          elif any($new[]; (.viewerDidAuthor and (.body | contains($m))) | not) then "newer" else "none" end)"'
+}
+
+# Reads $thread again into $again, as look does, up to three times, 10 s apart, as in
+# fidfab-pr-label: a read that fails is not taken for an answer. Fails when all three do.
+look_again() {
+  local try
+  for try in 1 2 3; do
+    (( try == 1 )) || { echo "fidfab-pr-reply: reading thread $thread again in 10 s" >&2; sleep 10; }
+    if again="$(look)"; then return 0; fi
+  done
+  again=""
+  return 1
+}
+
+unresolve() {
+  gh api graphql -f query='mutation($t:ID!){ unresolveReviewThread(input:{threadId:$t}){ thread { isResolved } } }' \
+    -f t="$thread" >/dev/null
+}
+
+# Takes the first reply out of the file, and says in the steward log what became of it.
+# A file that cannot be rewritten ends the helper: kept, that reply would come first again.
+next_reply() {
+  { jq '.[1:]' "$replies" > "$replies.tmp" && mv "$replies.tmp" "$replies"; } \
+    || { echo "fidfab-pr-reply: could not take the reply to $thread out of $replies" >&2; exit 1; }
+  echo "- $1" | tee -a "$out/steward-log.md"
+}
 
 if [[ "${1:-}" == --preview ]]; then
   p="$(problems)"
@@ -88,20 +151,120 @@ if [[ -n "$p" ]]; then
   printf 'fidfab-pr-reply: refusing to post anything:\n%s\n' "$p" >&2
   exit 1
 fi
-# Replies may cite the new commits, so those go up first.
-git push
+# The commits go up first: a reply may cite them, and no thread is to be resolved for a fix
+# GitHub does not have.
+git push || { echo "fidfab-pr-reply: the push failed: nothing was resolved or replied to" >&2; exit 1; }
 [[ -f "$replies" ]] || { echo "No replies to post."; exit 0; }
 printf '\n## %s fidfab-pr-reply\n\n' "$(date -u +%FT%TZ)" >> "$out/steward-log.md"
 while [[ "$(jq length "$replies")" -gt 0 ]]; do
   thread="$(jq -r '.[0].thread' "$replies")"
-  # Resolve first: it is idempotent, so only the reply itself must not be repeated on a retry.
-  if [[ "$(jq '.[0].resolve == true' "$replies")" == true ]]; then
-    gh api graphql -f query='mutation($t:ID!){ resolveReviewThread(input:{threadId:$t}){ thread { isResolved } } }' \
-      -f t="$thread" >/dev/null
+  resolve="$(jq '.[0].resolve == true' "$replies")"
+  body="$(jq -r '.[0].body' "$replies")"$'\n\n'"$marker"
+  after="$(jq -r --arg t "$thread" 'first(.[] | select(.id == $t) | .last // empty)' "$threads")"
+  # A comment made since the listing was neither screened nor read by the steward, and this
+  # reply does not answer it: resolved over it, or answered and so marked as ours, the thread
+  # would drop out of the next listing with that comment unread. Left as it is, it is listed
+  # again while it is open, for a new reply (and, gated, a new approval). Without the time of
+  # the listed last comment (pr-threads.json from an older fidfab-pr-status, which a fork
+  # restores) every comment would count as made since: that listing is not trusted either.
+  held="neither posted nor resolved"
+  if [[ -z "$after" ]]; then
+    next_reply "held back the reply to $thread, $held: the listing does not say when the thread's last comment was made (an older fidfab-pr-status wrote it); the next listing shows it while it is open"
+    continue
   fi
-  posted="$(gh api graphql -f query='mutation($t:ID!,$b:String!){ addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t, body:$b}){ comment { url } } }' \
-    -f t="$thread" -f b="$(jq -r '.[0].body' "$replies")"$'\n\n'"$marker" --jq '.data.addPullRequestReviewThreadReply.comment.url')"
-  jq '.[1:]' "$replies" > "$replies.tmp" && mv "$replies.tmp" "$replies"
-  echo "- replied to $thread: $posted" | tee -a "$out/steward-log.md"
+  seen="$(look)" \
+    || { echo "fidfab-pr-reply: could not read thread $thread: it was neither resolved nor replied to" >&2; exit 1; }
+  if [[ "$seen" == *" newer" ]]; then
+    # Resolved over them (by someone since the listing, or by a run that could not take its
+    # resolution back), the thread drops out of the next listing: keep the reply and say so.
+    if [[ "${seen% *}" == true ]]; then
+      echo "fidfab-pr-reply: thread $thread has comments made since the listing: its reply was not posted, and it was resolved before, and is left so" >&2
+      exit 1
+    fi
+    next_reply "held back the reply to $thread, $held: the thread has comments made since the listing; the next listing shows it while it is open"
+    continue
+  fi
+  # A reply that does not resolve leaves its thread to the reviewer, but a thread resolved
+  # already (by a run whose taking back failed, whose fix a rebase then dropped, or by someone
+  # since the listing) would drop out of every listing with that reply: reopen it first, and
+  # stop before the reply when that fails.
+  if [[ "$resolve" != true && "${seen% *}" == true ]]; then
+    if ! unresolve; then
+      echo "fidfab-pr-reply: could not reopen thread $thread: its reply was not posted, and it stays resolved, since reopening it failed" >&2
+      exit 1
+    fi
+    echo "fidfab-pr-reply: reopened thread $thread, which was resolved, for a reply that does not resolve it" >&2
+    seen="false ${seen#* }"
+  fi
+  # Resolve first: it is idempotent, so only the reply itself must not be repeated on a retry.
+  # A thread resolved already (by someone since the listing, or by a run whose taking back
+  # failed) is not resolved again: a token that may reply but not resolve would fail there.
+  # Nor is one that has this reply followed by newer comments (an earlier run posted it): those
+  # are left open for the steward, who has not read them.
+  # gh prints GitHub's answer on stdout, and only there an error's type (FORBIDDEN for a token
+  # that may not resolve threads), by which the ungated steward tells a refusal from an error
+  # that may pass: on a failure it goes to stderr, beside gh's message.
+  if [[ "$resolve" == true && "${seen% *}" != true && "${seen#* }" != earlier ]] && ! answer="$(gh api graphql -f t="$thread" \
+    -f query='mutation($t:ID!){ resolveReviewThread(input:{threadId:$t}){ thread { isResolved } } }')"; then
+    [[ -z "$answer" ]] || printf '%s\n' "${answer:0:2000}" >&2
+    # GitHub may resolve a thread whose answer never reaches gh, and resolved and unanswered it
+    # would drop out of the next listing. Read it again: resolved now, the resolution took and
+    # the reply follows; not resolved, the resolution did not; not readable, take back whatever
+    # may have been made.
+    why=""
+    if look_again; then
+      [[ "${again% *}" != true ]] || why=taken
+    elif ! unresolve; then
+      why=", and it may stay resolved, since taking its resolution back failed too"
+    fi
+    if [[ "$why" != taken ]]; then
+      echo "fidfab-pr-reply: could not resolve thread $thread: its reply was not posted$why" >&2
+      exit 1
+    fi
+    echo "fidfab-pr-reply: thread $thread is resolved, though GitHub's answer to resolving it was lost" >&2
+    # Comments not ours made since the first read would drop out of the next listing unread
+    # under this resolution, and the reply does not answer them: take it back (this run made it:
+    # a thread resolved before is not resolved again) and hold the reply back, as the first read
+    # would have.
+    if [[ "$again" == *" newer" ]]; then
+      if ! unresolve; then
+        echo "fidfab-pr-reply: thread $thread has comments made since the listing: its reply was not posted, and it stays resolved over them, since taking its resolution back failed" >&2
+        exit 1
+      fi
+      next_reply "held back the reply to $thread, not posted, and its resolution taken back: the thread has comments made since the listing; the next listing shows it while it is open"
+      continue
+    fi
+  fi
+  if [[ "$seen" == *" last" ]]; then
+    posted="(already in the thread, not posted again)"
+  elif [[ "$seen" == *" earlier" ]]; then
+    posted="(already in the thread, followed by newer comments: not posted again, nor resolved over them)"
+  elif ! posted="$(gh api graphql -f query='mutation($t:ID!,$b:String!){ addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t, body:$b}){ comment { url } } }' \
+    -f t="$thread" -f b="$body" --jq '.data.addPullRequestReviewThreadReply.comment.url')"; then
+    # Whether GitHub took it decides what follows, so a read that fails is not taken for "not
+    # there": a resolution taken back from a thread that has the reply leaves it answered and
+    # open, which no later round works on.
+    look_again || true
+    if [[ "$again" == *" last" || "$again" == *" earlier" ]]; then
+      # GitHub took it and only the answer was lost: the reply is there, keep the resolution,
+      # also where a comment followed it at once, as it would when the answer had arrived.
+      posted="(in the thread, though GitHub's answer to posting it was lost)"
+    else
+      # Resolved and unanswered, the thread would drop out of the next listing with its reply
+      # unposted: take the resolution back, so a later round lists it again. Only one this run
+      # made: a thread resolved before it (by someone since the listing, or by a run whose
+      # taking back failed) is left so, and the message says it, as no later round lists it.
+      why=""
+      if [[ "${seen% *}" == true ]]; then
+        why=": it was resolved before, and is left so"
+      elif [[ "$resolve" == true ]]; then
+        why=": its resolution was taken back"
+        unresolve || why=": it stays resolved, since taking its resolution back failed too"
+      fi
+      echo "fidfab-pr-reply: could not post the reply to thread $thread$why" >&2
+      exit 1
+    fi
+  fi
+  next_reply "replied to $thread: $posted"
 done
 rm -f "$replies"

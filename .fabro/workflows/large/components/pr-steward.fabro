@@ -23,7 +23,9 @@
 // before any agent reads it (screen), and approves or rewrites the replies and
 // commits before anything is posted or pushed (approve). The importing workflow
 // must define the steward_gate input; "false" restores the unattended loop for
-// private repositories where every commenter is trusted.
+// private repositories where every commenter is trusted. There the steward runs
+// fidfab-pr-reply itself (prompts/pr-steward.md), so a thread is resolved and
+// answered only after its fix is pushed, as on the gated path.
 //
 // draft, revise and steward run with fidelity="truncate" and read
 // .fidfab/reviews/pr-status.md, which only the latest status visit writes, so a

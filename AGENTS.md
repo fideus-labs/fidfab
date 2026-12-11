@@ -120,9 +120,30 @@ a Docker sandbox image and tests. Keep the following in mind.
   `FIDFAB_MODEL_*` in `[run.environment.env]`.
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.
-- `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
-  `fidfab-pr-reply`, `fidfab-pr-wait`, `fidfab-pr-label`, `quote.jq`, `checks.jq`, the mark,
-  wait or backoff node of `pr-steward.fabro` or a workflow graph's `stall_timeout`.
+- `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`, `fidfab-pr-reply`,
+  `fidfab-pr-wait`, `fidfab-pr-label`, `quote.jq`, `checks.jq`, the mark, wait or backoff node of
+  `pr-steward.fabro`, `pr-steward.md`, `pr-steward-revise.md`, `partials/steward-replies.md` or a
+  workflow graph's `stall_timeout`. Only `fidfab-pr-reply` resolves a review thread or replies to
+  one, from the checkout's top level wherever it is started, in one order: push, resolve, reply. It
+  stops at the first step that fails and names it, so no thread is resolved for a fix GitHub does
+  not have, or answered and left open by a failed resolution. A reply it could not post, and does
+  not find in the thread when it reads it again, takes back the resolution it made (not one the
+  thread had before it ran, which it does not resolve again either), so the thread is listed again;
+  a resolution that fails is read again too, and goes on to the reply when it took (GitHub resolved,
+  gh got no answer) unless that read finds comments not ours since the listing, when it is taken
+  back and the reply held back, else is taken back when no read goes through. A thread that already has that
+  reply of ours among the comments after the listed last one (GitHub took it, gh got no answer) does
+  not get it a second time, and is not resolved over newer comments after it; nor is a thread with
+  another comment since then, not ours, answered or resolved, or any where the listing does not say
+  when its last comment was published: the next listing shows it. A reply that does not resolve
+  its thread reopens it first where it is resolved (a run whose taking back failed, whose fix a
+  rebase then dropped), and is not posted where that fails. Both helpers order and compare
+  comments by `publishedAt`: a comment of a pending review keeps the time it was drafted as its
+  `createdAt`, though nobody else sees it before the review is submitted (GitHub, 2026-12-10).
+  The gated steward's replies reach it through the `publish` node; the ungated one
+  (`steward_gate=false`) commits its fixes and runs it itself, so `pr-steward.md` names no GraphQL
+  mutation. A steward that rewrites its unpushed commits brings the hashes its replies name up to
+  date, and names no commit it dropped.
 - `tests/test-review-wrappers.sh` must pass after any change to `fidfab-codex-acp`,
   `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
 - `tests/test-fork-state.sh` must pass after any change to `fidfab-state`, to a helper that
