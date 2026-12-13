@@ -766,6 +766,13 @@ log="$(git rev-parse --git-path logs/HEAD)"
 awk -v h="$(github)" 'BEGIN { for (i = 0; i < 3300; i++) printf "%s %s t <t@example.invalid> 1 +0000\tcommit (amend): filler\n", h, h }' >> "$log"
 check "... whatever the number of amends in the reflog" quiet fidfab-pr-commits hold
 grep -v 'commit (amend): filler$' "$log" > "$tmp/reflog" && cp "$tmp/reflog" "$log"
+# Without the reflog's answer the amend would pass for a checkpoint and stay on the branch. No damage
+# to the reflog makes git fail (it reads the branch's, or prints nothing), so a git that does stands in.
+amend; mkdir "$tmp/noreflog"
+printf '#!/bin/sh\n[ "$1" = reflog ] && exit 128\nexec %s "$@"\n' "$(command -v git)" > "$tmp/noreflog/git" && chmod +x "$tmp/noreflog/git"
+check "a reflog git cannot read stops the hold"      not quiet env PATH="$tmp/noreflog:$PATH" fidfab-pr-commits hold
+check "... with nothing held, the branch as it was"  test -e amended.txt -a ! -e "$b"
+git reset -q --hard "$(github)"
 # The checkpoints below it are found as before: one Fabro has yet to push stays on the branch.
 git commit -q --allow-empty -m "fabro(01RUN): status (success)" -m "Fabro-Run: 01RUN"
 unpushed="$(git rev-parse HEAD)"
