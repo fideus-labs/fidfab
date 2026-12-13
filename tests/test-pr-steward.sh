@@ -760,6 +760,12 @@ check "... and an amend of it has one date as well"  test "$(git log -1 --format
 check "an amended checkpoint with a new date is held" quiet fidfab-pr-commits hold
 check "... the branch left as GitHub has it"         test "$(git rev-parse HEAD)" = "$(github)" -a ! -e amended.txt -a -s "$b"
 quiet fidfab-pr-commits restore; git reset -q --hard "$(github)"
+# A long run's reflog names more amends than one environment string takes (128 KiB with pages of
+# 4 KiB), and awk would not start: it gets the hashes as a file.
+log="$(git rev-parse --git-path logs/HEAD)"
+awk -v h="$(github)" 'BEGIN { for (i = 0; i < 3300; i++) printf "%s %s t <t@example.invalid> 1 +0000\tcommit (amend): filler\n", h, h }' >> "$log"
+check "... whatever the number of amends in the reflog" quiet fidfab-pr-commits hold
+grep -v 'commit (amend): filler$' "$log" > "$tmp/reflog" && cp "$tmp/reflog" "$log"
 # The checkpoints below it are found as before: one Fabro has yet to push stays on the branch.
 git commit -q --allow-empty -m "fabro(01RUN): status (success)" -m "Fabro-Run: 01RUN"
 unpushed="$(git rev-parse HEAD)"
@@ -1236,6 +1242,8 @@ check "the ungated steward posts through the helper" grep -qF 'Run `fidfab-pr-re
 check "... the replies it wrote to the helper's file" grep -qF '`.fidfab/reviews/steward-replies.json`' <<<"$flat"
 # The listing cuts a long comment and a thread of more than 50: no thread is decided on a part.
 check "... having read a thread the listing cut"    grep -qF 'thread marked `(earlier comments not shown)`, was not shown to you in full: read the rest of that thread on GitHub before you decide on it' <<<"$flat"
+# A reply of ours ends a thread for the later rounds, so a read that failed is not answered at once.
+check "... a read that failed left to a later round" grep -qF 'Where that read fails, write no reply to the thread in this round' <<<"$flat"
 check "... with no mutation or marker of its own"   not grep -q -e addPullRequestReviewThreadReply -e resolveReviewThread -e 'fidfab-steward -->' "$prompt"
 check "... after committing its fixes"              test "$(line 'Commit each fix')" -lt "$(line 'Run `fidfab-pr-reply`')"
 check "... and before the rebase of a conflict"     test "$(line 'Run `fidfab-pr-reply`')" -lt "$(line 'git rebase')"
