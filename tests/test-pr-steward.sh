@@ -1251,6 +1251,11 @@ check "... the replies it wrote to the helper's file" grep -qF '`.fidfab/reviews
 check "... having read a thread the listing cut"    grep -qF 'thread marked `(earlier comments not shown)`, was not shown to you in full: read the rest of that thread on GitHub before you decide on it' <<<"$flat"
 # A reply of ours ends a thread for the later rounds, so a read that failed is not answered at once.
 check "... a read that failed left to a later round" grep -qF 'Where that read fails, write no reply to the thread in this round' <<<"$flat"
+# Said as the exception it is: read as one more rule beside "write no reply", the second failure
+# would be put off like the first, round after round. And not for a thread an earlier round left
+# a reply for (a push that failed): that one was written with the thread read, and stays.
+check "... but for a second failure, as an exception" grep -qF 'The one exception to writing no reply: where the thread has no such reply and the log shows its read failing in an earlier round too, write one, with `"resolve"` set to `false`, that says what was not read' <<<"$flat"
+check "... and keeps that thread's earlier reply"   grep -qF 'A failed read is no reason to take out or change a reply an earlier round left for the thread' <<<"$flat"
 check "... with no mutation or marker of its own"   not grep -q -e addPullRequestReviewThreadReply -e resolveReviewThread -e 'fidfab-steward -->' "$prompt"
 check "... after committing its fixes"              test "$(line 'Commit each fix')" -lt "$(line 'Run `fidfab-pr-reply`')"
 check "... and before the rebase of a conflict"     test "$(line 'Run `fidfab-pr-reply`')" -lt "$(line 'git rebase')"
