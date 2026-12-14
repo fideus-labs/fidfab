@@ -400,7 +400,9 @@ replies against, and sends the steward back, which keeps it beside its new repli
 such a thread only on the branch whose pull request it was listed for: a fork, a new run on a
 branch of its own, restores the queue of the run it forked, whose pull request does not get what
 the fork pushes, so a status check of the fork that finds its branch a pull request of its own
-takes those replies out of the queue and says so; without one it changes nothing.
+takes those replies out of the queue and says so; without one it changes nothing. A thread whose
+branch nothing records (a listing an older image wrote, restored without `run.env`) is not kept
+either, since its reply would be posted.
 
 ### Commit history
 
