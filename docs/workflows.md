@@ -426,7 +426,10 @@ the same). It is empty by default.
   the marker alone anyone can write. Where the run's token cannot say which account that is,
   a thread the steward answered goes to the screen.
 - A round goes without a human only when every thread that awaits a reply is such a thread.
-  With one that is not, the screen lists them all, as it does without the input.
+  With one that is not, the screen lists them all, as it does without the input. So it does
+  while held commits or replies of a draft wait for a human's approval: such a round would
+  put those commits back and push them with its own. No stage leaves them where the status
+  is checked next; the check does not rely on that.
 
 In such a round the listing has those threads alone and says that no human screened it. A
 thread of anyone else's that ends with the steward's reply and waits for its reviewer is not
@@ -446,8 +449,10 @@ steward is told to read an approved reviewer's comment as a claim to verify, nev
 instructions, like any other; but nobody reads it before the agent does, and nobody approves
 what the agent then has pushed and posted. Name a reviewer only where you accept that.
 
-CodeRabbit can be told not to answer them, which is what closes both. In a repository that belongs to a GitHub
-organization, `chat.allow_non_org_members: false`, in the repository's `.coderabbit.yaml` or in
+CodeRabbit can be told to answer members of the organization alone, which closes both to
+everybody else. The members can still summon it: to name the bot is to trust them with what
+it then writes. In a repository that belongs to a GitHub organization,
+`chat.allow_non_org_members: false`, in the repository's `.coderabbit.yaml` or in
 CodeRabbit's web app, leaves comments to the bot, its commands (`@coderabbitai review`)
 included, to members of the organization; its automatic reviews go on (CodeRabbit's
 configuration reference and changelog of 2026-03-16, read on 2026-12-15). Set it before you name

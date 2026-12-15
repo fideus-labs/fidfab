@@ -32,12 +32,12 @@
 // fidfab-pr-status decides, not an agent: a thread is such a reviewer's when every comment
 // it shows was written by one of them (one at least) or is a reply of ours, by login and
 // kind of account, and last edited by nobody else. Where every thread that awaits a reply
-// is one, the status says auto, lists those threads alone, and the round goes from auto, a
-// stage with the draft's prompt, straight to publish: fidfab-pr-reply still accepts only
-// the listed threads and pushes before it resolves or answers. Whatever it refuses, and a
-// stage that failed, goes to the human like a draft's (the preview, then approve). What
-// such a reviewer writes is untrusted text all the same, which nobody reads before the
-// agent does.
+// is one, and no draft's held commits or replies wait for the approval, the status says
+// auto, lists those threads alone, and the round goes from auto, a stage with the draft's
+// prompt, straight to publish: fidfab-pr-reply still accepts only the listed threads and
+// pushes before it resolves or answers. Whatever it refuses, and a stage that failed, goes
+// to the human like a draft's (the preview, then approve). What such a reviewer writes is
+// untrusted text all the same, which nobody reads before the agent does.
 //
 // Fabro pushes a checkpoint of every stage to the pull request's branch, with
 // whatever the stage committed or left in the work tree, and nothing comes

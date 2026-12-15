@@ -21,8 +21,9 @@
 #            (a head without any check is looked at again until it is a minute old, see below)
 #   review   threads await a reply and FIDFAB_STEWARD_GATE is not "false": a human screens
 #            them before any agent reads them
-#   auto     as review, but every thread that awaits a reply is trusted (FIDFAB_STEWARD_AUTO):
-#            the steward addresses them without a human, and is shown the trusted threads only
+#   auto     as review, but every thread that awaits a reply is trusted (FIDFAB_STEWARD_AUTO),
+#            and no draft's held commits or replies wait for a human's approval: the steward
+#            addresses them without a human, and is shown the trusted threads only
 #   work     threads await a reply (ungated), replies an earlier round did not post (ungated),
 #            merge conflicts, or failed checks
 #   pending  checks still running, or every unresolved thread already ends with our reply
@@ -206,8 +207,18 @@ if [[ "$unresolved" == 0 && "$pending_replies" == 0 && "$mergeable" == MERGEABLE
   label="done"
 elif [[ "$awaiting" != 0 && "$gated" == true ]]; then
   label=review
-  # No thread that awaits a reply needs the human: the round goes without one.
-  [[ "$(jq 'any(.awaiting and (.trusted | not))' <<<"$threads")" == true ]] || label=auto
+  # No thread that awaits a reply needs the human: the round goes without one. Not over what a
+  # draft left for a human's approval: the stage would put its held commits back and hold them
+  # with its own, and publish would push them, and post its replies, with nobody asked. No edge
+  # of pr-steward.fabro leads from such a draft to this check but through publish, which leaves
+  # neither; this does not rest on that.
+  if [[ "$(jq 'any(.awaiting and (.trusted | not))' <<<"$threads")" != true ]]; then
+    if [[ -e "$out/steward-commits.bundle" || -e "$out/steward-replies.json" ]]; then
+      echo "fidfab-pr-status: every thread that awaits a reply is an approved reviewer's, but an earlier draft's held commits or replies wait for approval in $out: a human screens this round" >&2
+    else
+      label=auto
+    fi
+  fi
 elif [[ "$awaiting" != 0 || "$pending_replies" != 0 || "$mergeable" != MERGEABLE || "$checks_failed" != 0 ]]; then
   label=work
 fi

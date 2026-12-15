@@ -296,7 +296,14 @@ check "... which it counts"                         grep -qF 'Other unresolved t
 check "... nor is that one fidfab-pr-reply's to answer" test "$(jq -c 'map(.id)' .fidfab/reviews/pr-threads.json)" = '["PRRT_A","PRRT_B"]'
 jq -n '[{thread: "PRRT_4", body: "Done.", resolve: true}]' > .fidfab/reviews/steward-replies.json
 check "... a reply to it is refused"                refuses fidfab-pr-reply
+# Not over what a draft left for a human's approval: the stage would put its held commits back,
+# and publish push them and post its replies, with nobody asked.
+check "replies that wait for approval need the human" test "$(auto 2>"$tmp/err" | label)" = review
+check "... which the status check says"             grep -qF 'wait for approval' "$tmp/err"
 rm .fidfab/reviews/steward-replies.json
+: > .fidfab/reviews/steward-commits.bundle
+check "... and so do commits held for it"           test "$(auto 2>/dev/null | label)" = review
+rm .fidfab/reviews/steward-commits.bundle
 check "the input takes several names, in any case"  test "$(AUTO='alice, App/CodeRabbitAI' auto | label)" = auto
 check "... and an App as GitHub's pages name it"    test "$(AUTO='coderabbitai[bot]' auto | label)" = auto
 check "without it a human screens every thread"     test "$(AUTO='' auto | tee "$s" | label)" = review

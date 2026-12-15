@@ -167,7 +167,9 @@ a Docker sandbox image and tests. Keep the following in mind.
   last edited by nobody else, each by login and kind of account (`app/<slug>` is the `Bot`, a bare login the
   `User`: GraphQL gives a Bot's login without `[bot]`, and a user may take an App's slug as
   login; cli/cli review comments, read on 2026-12-15). A round is `auto` only when every thread
-  that awaits a reply is such a thread, and then the listing and `pr-threads.json` hold those
+  that awaits a reply is such a thread and no draft's held commits or replies wait for a
+  human's approval (no edge leads from such a draft to a status check but through `publish`,
+  and the check does not rest on that), and then the listing and `pr-threads.json` hold those
   alone. Its stage has the draft's prompt and leads to `publish`, so the hold, the push before
   any reply and the refusals stay as on the gated path; a failure or a refusal leads to the
   human. `auto` is the first target of `status` and `wait` by name, so their `done` edges carry
