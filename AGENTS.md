@@ -182,7 +182,9 @@ a Docker sandbox image and tests. Keep the following in mind.
   `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
 - `tests/test-fork-state.sh` must pass after any change to `fidfab-state`, to a helper that
   reads `.fidfab/` or to a script node that names it; each such helper and node restores it first
-  (`fidfab-state restore`) when `run.env` is missing, since a fork may start at it.
+  (`fidfab-state stage`, which restores when `run.env` is missing), since a fork may start at it,
+  and notes the checkpoint before its stage where the hooks did not. Not at a stage's end: the
+  stage's own checkpoint does not exist yet, and the one before would get a state one stage too new.
 - Every workflow graph sets `on_failure="exit"`, and every `workflow.toml` has the
   `fidfab-state save` hooks and excludes Fabro's hook context files from the checkpoints, never
   `.fidfab/` (`validate-workflows.sh` checks both).
@@ -278,7 +280,10 @@ a Docker sandbox image and tests. Keep the following in mind.
   - `checkpoint_saved` never runs.
   - `stage_complete` runs after the stage's checkpoint commit.
   - A forked run runs its hooks seldom if at all (none for its first stages, `stage_start` reported
-    "no sandbox environment"), so the helpers restore, not a hook.
+    "no sandbox environment"), so the helpers restore, not a hook, and save as their stage starts.
+    Since Fabro 0.444 `fabro rewind` starts a new run ID as well, without a start checkpoint, and
+    its hooks seldom run either. The review loop counts its passes from the checkpoints for that
+    reason.
   - Hooks see `FABRO_RUN_ID=petri`; the run id is the checkpoint's `Fabro-Run:` trailer.
   - Each hook writes a `.fabro-hook-context-*.json` into the workspace, which checkpoints commit
     unless `[run.checkpoint] exclude_globs` lists it. The server honours `exclude_globs` even

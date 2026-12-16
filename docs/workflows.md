@@ -125,7 +125,9 @@ The Codex, Claude and CodeRabbit reviews are one stage of the workflow graphs, `
 - The fifth pass is the last, whatever it changed. `.fidfab/reviews/review-loop.md` says how many
   passes ran and, when the loop stopped at this limit, that the changes of the last pass were
   not reviewed again; the PR description then starts its verification with that.
-- The helper also counts the passes and, before another one, moves the records of the
+- The helper counts the passes from the run branch: the checkpoints of the loop's `begin` node
+  since the loop was entered, of whatever run, so a fork or a rewind counts on where the run it
+  starts from stopped. Before another pass, it moves the records of the
   pass to `.fidfab/reviews-<n>/`, so the PR comment shows how every pass's findings were
   handled. A workflow that enters the loop again, for another version, first gets the last
   records of the earlier loop moved the same way.
@@ -198,23 +200,33 @@ the preflight found, is not taken, so the security audit runs on every diff.
 ### Forks
 
 A stopped run goes on with `fabro fork <run> [checkpoint]` or `fabro rewind`. Either starts a
-fresh sandbox, cloned at the checkpoint, with the secrets as they are now. What `.fidfab/` held at
-that checkpoint (`run.env`, the reviews and the records of reviews that could not run, the review
-loop's earlier passes and its count, the commits the steward holds back for approval) comes with it:
+fresh sandbox, cloned at the checkpoint, with the secrets as they are now, as a new run with a
+run ID of its own: since Fabro 0.444 a rewind does too. What `.fidfab/` held at that checkpoint (`run.env`, the reviews and the records of
+reviews that could not run, the review loop's earlier passes, the commits the steward holds back
+for approval) comes with it. The review loop's count does not need it: it is read from the
+checkpoints ([The review loop](#the-review-loop)).
 - After each stage, `fidfab-state save` notes the stage's checkpoint with a tarball of `.fidfab/`
   and pushes it to origin as `refs/notes/fidfab/<run id>`. It runs as a `stage_complete` and
   `stage_failed` hook in each `workflow.toml`. `.fidfab/` stays out of the checkpoints through
   `.git/info/exclude`, which `fidfab-bootstrap` writes, and the restore writes again in a fork.
+- Fabro seldom runs the hooks of a forked or rewound run (Fabro 0.403 and 0.444). So every helper that reads `.fidfab/`
+  (`fidfab-state stage`), the agent wrappers and the scripts of the nodes among them, notes as
+  its stage starts the checkpoint of the stage before, with `.fidfab/` as that stage left it,
+  when the checkpoint is the run's own and has no note yet. A checkpoint that a gate, a
+  conditional node or the end of the run follows keeps none in such a run.
 - In the fork, the first helper that finds `.fidfab/run.env` missing restores the note of the
-  checkpoint forked from. The fork's own checkpoints are passed over: Fabro 0.403 seldom runs the
-  hooks of a forked run, so they have no note.
+  checkpoint forked from, or of the closest one before it. The fork's own checkpoints without a
+  note are passed over.
 
 What the restore will not take:
 - A note older than a checkpoint of the forked run that has none. That checkpoint's save failed,
-  and the older note would be stale, the reviews of an earlier version say.
+  or a gate, a conditional node or the end of a run without hooks followed it, and the older
+  note would be stale, the reviews of an earlier version say. Fork or rewind to a checkpoint
+  with a note: in a run without hooks, the checkpoint of an agent or script stage, or of the gate
+  or conditional node just before one.
 - Anything from the run a new run started from.
 
-So a fork of a fork usually starts without `.fidfab/`, as every fork did before, and its gates
+A fork of a fork that starts at such a checkpoint starts without `.fidfab/`, and its gates
 say what is missing. The notes are as readable as the run branch: on a public repository, they
 are public. They stay on origin after the run; `git push origin --delete refs/notes/fidfab/<run id>`
 removes one.
@@ -563,8 +575,8 @@ the reviews, as it would without the label.
   ([Commit history](#commit-history)): the head of the branch moves for a moment longer, the
   code and the rewritten commits do not.
 - A run that fails or is cancelled in between leaves the label on, and the pull request is
-  indeed unfinished. `fabro rewind`, which goes on as the same run, takes it off when it gets
-  to the end. `fabro fork` does not: the fork is a new run on a branch of its own
+  indeed unfinished. A `fabro fork`, or since Fabro 0.444 a `fabro rewind`, that gets to the end
+  does not take it off: it is a new run on a branch of its own
   (`fabro/run/<its id>`), and the stages find the pull request by the branch, so it does not
   see the one the run it was forked from opened, and its `fidfab-pr-label remove` finds no
   pull request and succeeds (or fails, in a fork that starts after the history rewrite was
