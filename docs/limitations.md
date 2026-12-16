@@ -27,6 +27,13 @@
   to Neon, runs again at a re-check only while Codex is down too, once it failed in the run.
   Whether a fork of that run starts with a fresh count is not known: `fabro fork` needs a
   GitHub-backed run, which the probes did not use.
+- A `fabro fork` and, since Fabro 0.444, a `fabro rewind` start a new run, whose hooks Fabro
+  seldom runs, so their checkpoints got no note of `.fidfab/` and the review loop counted from
+  one again in each. The loop now counts its passes from the checkpoints, and the helpers note
+  `.fidfab/` as a stage starts (`fidfab-state stage`); that is tested against local
+  repositories, not yet in a live fork or rewind. A checkpoint that a gate, a conditional node or the end of the run follows still gets no
+  note in a run without hooks, so a fork of a fork that starts there starts without `.fidfab/`
+  ([Forks](workflows.md#forks)).
 - `fabro graph` needs a ready LLM provider on the server before it renders.
 - The history rewrite cannot keep Fabro from committing and pushing the empty `fabro(...)`
   checkpoints of the nodes that run after it; only the workflows' `run_complete` hook
