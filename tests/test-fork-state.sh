@@ -145,6 +145,16 @@ fidfab-state stage 2>/dev/null
 git commit -q --allow-empty -m "Rewritten" -m "Fabro-Run: 01GEN1"
 fidfab-state stage 2>/dev/null
 [[ "$(notes_of 01GEN1 | wc -l)" -eq 1 ]] || fail "stage noted a commit that is not a checkpoint"
+# A note the stage's start could not write (a locked notes ref) is not written later in the stage,
+# with what the stage wrote since: the checkpoint stays without one.
+checkpoint 01GEN1 review_loop.codex.address
+: > .git/refs/notes/fidfab/01GEN1.lock
+fidfab-state stage 2>/dev/null
+rm .git/refs/notes/fidfab/01GEN1.lock
+[[ -z "$(notes_of 01GEN1 HEAD)" ]] || fail "a note was written through a locked ref"
+echo 'later' > .fidfab/reviews/codex-review-response.md
+fidfab-state stage 2>/dev/null
+[[ -z "$(notes_of 01GEN1 HEAD)" ]] || fail "stage noted a checkpoint after its first save failed, with what the stage wrote since"
 checkpoint 01GEN1 review_loop.claude.review   # the run stops here: no stage after it notes it
 git update-ref -d refs/notes/fidfab/01GEN1    # the second fork has only what origin has
 fresh 01GEN2 "$gen1"

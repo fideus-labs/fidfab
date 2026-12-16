@@ -16,9 +16,10 @@
 # left it: the note the hook would have written. Not at a stage's end: its own checkpoint does not
 # exist yet, and the one before would get a state one stage too new (a rewind to it would find the
 # stage done already).
-# An agent calls helpers too, in the middle of its stage, so `stage` notes only a checkpoint of this
-# run that has no note yet. What has none in a run without hooks is a checkpoint that a gate, a
-# conditional node or the end of the run follows: nothing of fidfab's starts there.
+# An agent calls helpers too, in the middle of its stage, so `stage` notes a checkpoint of this run
+# only at its first call for it, and only when it has no note yet. What has none in a run without
+# hooks is a checkpoint that a gate, a conditional node or the end of the run follows: nothing of
+# fidfab's starts there.
 #
 # Usage: fidfab-state save      after a stage; never fails it
 #        fidfab-state stage     as a stage starts: restore when run.env is missing, then note the
@@ -57,6 +58,14 @@ case "${1:-}" in
     # starts at) is that run's to note.
     [[ "$(git log -1 --format='%(trailers:key=Fabro-Run,valueonly)' HEAD 2>/dev/null | head -n1)" == "$current" &&
        "$(git log -1 --format=%s HEAD 2>/dev/null)" == "fabro($current): "* ]] || exit 0
+    # The first call for a checkpoint is the stage's start: later ones (an agent's helpers) save
+    # nothing, also where that first one did not (no run.env yet, a note that could not be written),
+    # since .fidfab/ may have changed since. Recorded in the git directory, out of .fidfab/ and so of
+    # the notes; a run that retries the stage starts at the same checkpoint and saves nothing either.
+    first="$(git rev-parse --git-path fidfab-stage 2>/dev/null)" || exit 0
+    head="$(git rev-parse HEAD)"
+    [[ "$(cat "$first" 2>/dev/null)" != "$head" ]] || exit 0
+    echo "$head" > "$first" || exit 0
     git notes --ref="refs/notes/fidfab/$current" show HEAD >/dev/null 2>&1 && exit 0
     save_head >&2; exit 0 ;;
   restore)
