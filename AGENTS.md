@@ -42,8 +42,8 @@ a Docker sandbox image and tests. Keep the following in mind.
   the node that takes it off (`unmark`). Nothing reads the label, so each of the two has an
   `outcome=failed` edge to where it leads anyway.
 - `tests/test-pipeline-order.sh` must pass after any change to a workflow graph or to a prompt
-  that addresses a review or answers a review thread, `pr-steward.fabro`, a `fidfab-pr-*`
-  helper, `quote.jq` or `checks.jq` (`validate-workflows.sh` runs it too).
+  that addresses a review or answers a review thread, `pull-request.md`, `pr-steward.fabro`, a
+  `fidfab-pr-*` helper, `quote.jq` or `checks.jq` (`validate-workflows.sh` runs it too).
   `small`, `medium` and `verify`
   run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
   CodeRabbit review, the security review, the personal-data audit, commit and PR, the steward and
@@ -61,6 +61,19 @@ a Docker sandbox image and tests. Keep the following in mind.
   decision in the reply and decide again on the code as it is now.
   The record of a new review takes a name that ends in `-response.md`. The test checks
   this only for names with `response` in them; it does not see a record named without the word.
+  The pull request stage publishes the records that pattern takes, of every pass, as one pull
+  request artifact, `review-records`, by name and without a commit, before it writes the
+  description, which links it; a comment on the pull request is only the way out where GitHub
+  refuses the artifact, and the prompt names `gh pr comment` once, after the request, in the
+  sentence of that refusal, whose condition the test pins up to its parenthesis. The request
+  takes `-i --jq .number`: the retry before the comment waits for GitHub's rate-limit
+  headers (`Retry-After`, `x-ratelimit-reset`), which gh prints only with `-i`. After a
+  request without an answer the prompt looks whether GitHub has it with two commands, which
+  the test runs against a stub of gh: they print only the number of the run's own artifact
+  (its account's, by GraphQL's `viewer`, tied to no commit) or the URL of its own comment
+  that holds the file's text, `\r\n` and whitespace at its end aside, and gh's error where it
+  fails, which an empty output would pass off as "none". They are the stage's only reads of
+  the pull request's artifacts and comments, which anyone may write, and the prompt says so.
   The gated steward reads these records without a person screening them, so nothing written
   from the pull request or by the steward takes such a name or goes into
   `.fidfab/reviews-<n>/`: the test fails when the steward's prompts or a partial they include,
@@ -350,6 +363,21 @@ a Docker sandbox image and tests. Keep the following in mind.
   push a workflow file either, which is why CI's Fabro pin is a file of its own, and CI on a
   pull request that token opened waits for a person's approval (GitHub's documentation,
   2026-12-07).
+- A pull request artifact (GitHub's public preview of 2026-12-15, on `github.com`: a Markdown
+  or HTML document in the pull request's Artifacts tab, which a person sees after enabling the
+  feature preview) takes one request, `PUT /repos/{owner}/{repo}/pulls/<n>/artifacts/<name>`
+  with `body`, `type` (`generic`, Markdown, unless `embedded_html`) and an optional
+  `commit_oid`, under the Pull requests write permission, an installation token's included.
+  By name it creates the caller's own artifact or saves a new version of it (`201`, `200`),
+  never another account's; the page is `<PR URL>/artifacts/<number>`, with the answer's
+  `number`. The default listing has, of each artifact, the version of the pull request's head
+  commit, else the one without a commit, else nothing: what is to stay listed while the head
+  moves is published without `commit_oid`. The `gh-pr-artifact` extension is a client of the
+  same request and sends the head commit unless told `--commit ''`; `gh api -F body=@<file>`
+  sends it without the extension (GitHub's OpenAPI description and the extension's
+  `client.go` at v0.5.1, read on 2026-12-17; probes with gh 2.106.1 that created nothing: the
+  listing answers `200`, the `PUT` `404` for a pull request that does not exist and `422` for
+  a name it does not take. A `PUT` that succeeds was not probed).
 - `fabro install github` only registers a new App. An existing one takes
   `[server.integrations.github]` written by hand (`strategy = "app"`, `app_id` as a string,
   `client_id`, `slug`) and the vault secrets `GITHUB_APP_PRIVATE_KEY` (`--type file`, base64
