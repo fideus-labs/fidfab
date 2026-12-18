@@ -37,8 +37,9 @@ components.
    failed history rewrite is still verified, the personal-data audit runs when Codex cannot
    decide); `fabro fork` resumes it from a checkpoint, with the secrets as they are now and
    `.fidfab/` as it was then ([Forks](#forks)).
-4. opus writes the commit, opens the PR with `gh pr create --fill`, then rewrites the title and
-   body from the actual diff and task context.
+4. opus writes the commit, opens the PR with `gh pr create --fill`, publishes the review
+   records as a pull request artifact ([The review records](#the-review-records)), then
+   rewrites the title and body from the actual diff and task context.
 5. The pull request gets the label `steward-in-progress`, which stays on until the history
    rewrite is over ([The steward-in-progress label](#the-steward-in-progress-label)).
    A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
@@ -128,9 +129,10 @@ The Codex, Claude and CodeRabbit reviews are one stage of the workflow graphs, `
 - The helper counts the passes from the run branch: the checkpoints of the loop's `begin` node
   since the loop was entered, of whatever run, so a fork or a rewind counts on where the run it
   starts from stopped. Before another pass, it moves the records of the
-  pass to `.fidfab/reviews-<n>/`, so the PR comment shows how every pass's findings were
-  handled. A workflow that enters the loop again, for another version, first gets the last
-  records of the earlier loop moved the same way.
+  pass to `.fidfab/reviews-<n>/`, so the pull request's `review-records` artifact shows how
+  every pass's findings were handled ([The review records](#the-review-records)). A workflow
+  that enters the loop again, for another version, first gets the last records of the earlier
+  loop moved the same way.
 - Once you continue at the CodeRabbit gate with Claude's built-in review, the later passes use
   it as well, as they use Gemini once Codex is down, and once you continue without the
   independent review they skip it: a tool you gave up on is not called again in the same run.
@@ -144,6 +146,57 @@ The Codex, Claude and CodeRabbit reviews are one stage of the workflow graphs, `
 Every pass is a full Codex, Claude and CodeRabbit review with its fixes, so a branch whose
 fixes keep drawing new findings uses up to five times the reviews, and CodeRabbit's rate limit
 with them. An image built before the helper was added runs one pass, as before; rebuild it.
+
+### The review records
+
+Each "verify and address" pass writes a record of its review: per finding, what was changed,
+or why nothing was. The pull request stage publishes these records, those of every pass of the
+review loop included (the earlier passes' abbreviated where GitHub answers that the artifact is
+too long), as one
+[pull request artifact](https://docs.github.com/pull-requests/reference/pull-request-artifacts)
+named `review-records`: a Markdown document in the pull request's **Artifacts** tab, which the
+description links at the end of its *Verification* section. They used to be a comment on the
+pull request.
+
+- Artifacts are a public preview of GitHub's (since 2026-12-15), on `github.com`. To see the
+  tab, enable **Pull Request Artifacts** under **Feature preview** in the menu of your profile
+  picture.
+- The stage publishes with the run's token and the Pull requests permission (write), which
+  opening the pull request takes as well ([github-token.md](github-token.md)).
+- The artifact is tied to no commit. Of each artifact, GitHub's API lists the version of the
+  pull request's current head, or else the one without a commit, and the records are written
+  before the steward's commits and the history rewrite move the head.
+- A run publishes on the pull request it opened. A `verify` run, a fork and a rewind work on
+  a branch of their own (`fabro/run/<id>`) and open a pull request of their own, so their
+  records go there, not to a pull request their branch already had. Where the stage publishes
+  again on the same pull request (it runs a second time in the run), it saves a new version
+  of the artifact, where a comment was added each time; GitHub speaks of the versions it
+  "retains" and states no rule for how long it keeps the earlier ones. That holds under one account: publishing by name replaces the artifact
+  of the token's own account, and adds one beside another account's.
+- Where GitHub refuses the artifact (a repository or a token without the preview, another
+  host), the stage posts the records as one comment on the pull request instead, abbreviated
+  to some 400 lines and fewer than 60000 characters (a comment holds 65536), and the
+  description links the comment once it is posted. A request that got no answer or a `5xx`
+  may have gone through, so the stage looks whether GitHub has what it sent (the pull
+  request's artifacts before the comment, its comments after it) and links what it finds,
+  without a second copy as long as the look finds what GitHub saved (an artifact an App's
+  token published may be listed under another id than the one the look takes for its own,
+  and then gets the comment as well: [limitations.md](limitations.md)). It reads both
+  through a `jq` filter that prints only the number or the URL of what holds the text it sent (`\r\n` and whitespace at the end aside, not
+  inside it), of its own account and, for the artifact, tied to no commit, as its request
+  saves it: an artifact tied to the head drops out of the listing once the head moves. So no
+  comment a stranger or a bot wrote on the pull request reaches the agent. Else the
+  description says that publishing was not confirmed where the stage could not look, or else
+  that GitHub took neither. A request GitHub failed on its side (`5xx`) or rate-limited (a `429`, or a `403` with a `Retry-After`
+  header, an `x-ratelimit-remaining` of `0` or a message that says so), or one that got no
+  answer at all (a timeout, a lost connection), is sent once more first, after the delay
+  [GitHub's rules](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit)
+  give: `Retry-After`, else until `x-ratelimit-reset` where nothing remains, else a minute. A
+  delay of more than five minutes goes to the comment at once, which `gh pr comment` posts
+  through GraphQL, whose primary rate limit is not the REST one.
+- Only the pull request stage reads a pull request's artifacts, and only that look after a
+  request without an answer or with a `5xx`: the steward takes the records from `.fidfab/`,
+  never from the pull request.
 
 ## Running workflows
 

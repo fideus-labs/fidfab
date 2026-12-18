@@ -91,7 +91,7 @@ CODERABBIT_API_KEY      = "{{ secrets.CODERABBIT_API_KEY }}"
 # token strategy passes the vault's GITHUB_TOKEN as is and ignores this table.
 [run.integrations.github.permissions]
 contents      = "write"  # clone, push, force-push the rewritten history
-pull_requests = "write"  # open and edit the PR, reply to and resolve review threads
+pull_requests = "write"  # open and edit the PR, publish its review records artifact, reply to and resolve review threads
 issues        = "write"  # gh pr comment, the steward-in-progress label
 checks        = "read"   # check runs: fidfab-pr-status, gh pr checks
 statuses      = "read"   # commit statuses: fidfab-pr-status, gh pr checks

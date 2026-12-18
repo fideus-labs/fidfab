@@ -16,6 +16,24 @@
   records the branch diff a pass starts from, came after those probes; `tests/test-review-loop.sh`
   runs its script and the helper's comparison. Not seen: the agent stages and gates inside the
   loop, and CodeRabbit's rate limit over several passes.
+- No live run has published the review records as a pull request artifact yet
+  ([workflows.md](workflows.md#the-review-records)). GitHub's artifacts are a public preview
+  that may change. Probes that created nothing (gh 2.106.1, an App installation token,
+  2026-12-17) showed the request `gh` sends and that GitHub routes it to the artifact
+  endpoint, which asks for the Pull requests write permission; a request that succeeds, and
+  the Artifacts tab after the head has moved, were not seen. Nor was the `creator.id` GitHub
+  lists for an artifact an App's installation token published: the stage's look for its own
+  artifact, after a request without an answer, takes it to be the id GraphQL's `viewer`
+  gives (the bot user's, as on its comments). Were it the App's id, the look would find
+  nothing, and an artifact GitHub saved without the answer reaching the stage would get the
+  comment as well: a second copy, none lost. Where GitHub refuses the artifact, the records go into a comment on the pull
+  request, as before. The records are published in full unless GitHub answers that they
+  are too long, when the stage abbreviates the earlier passes' records and publishes again,
+  or go into the comment, which is abbreviated too; each run of the stage that publishes
+  the artifact saves a new version of it (the comment fallback saves none); whether an artifact or an earlier version of it can be
+  deleted, and whether its page is seen by anyone but those who see the pull request, was
+  not checked. Read the records before the pull request stage when a review may quote
+  personal data: what they publish may not be removable.
 - Fabro ends a run at a node's third failure with the same message, counted over the whole run,
   however many retries worked between (probe runs on 2026-12-02, Fabro 0.423). The nodes that
   call CodeRabbit route instead of failing, so its gate can be retried in every pass; the
