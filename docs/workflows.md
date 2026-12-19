@@ -298,6 +298,9 @@ two gates:
    Comment text is quoted line by line with `    | `, so it stays literal in a terminal and in
    a Markdown renderer: HTML comments that GitHub hides are visible, control, bidi, zero-width
    and Unicode tag characters show as U+FFFD, and long comments are cut at 4000 characters.
+   In the stage's output an opening curly bracket shows as `｛`, which the stage says where it
+   printed one: Fabro reads that output for the stage's routing JSON and counts braces, so a
+   comment's would hide it or stand in for it. The copy the steward reads has them as written.
    No agent has read the comments at this point. Choose **[A]** to let the steward address
    them, or hide (minimize) or resolve a comment on GitHub and choose **[R]** to list again;
    hidden comments are left out of the listing.
