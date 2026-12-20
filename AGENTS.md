@@ -221,7 +221,7 @@ a Docker sandbox image and tests. Keep the following in mind.
   back in until `max_node_visits`).
 - A script node with `output_schema="routing"` fails (`bad_output`) unless it prints a JSON
   object with a routing field (`preferred_next_label`, `context_updates`, …); text before the
-  object is fine.
+  object is fine while it has no `{` (see below).
 - A failed node hands on to its unconditional edge unless `on_failure` says otherwise. The
   graph-level `on_failure="exit"` reaches imported nodes too (imports are merged at parse time;
   checked with a probe run on 2026-11-23), and an explicit `condition="outcome=failed"` edge
@@ -287,6 +287,20 @@ a Docker sandbox image and tests. Keep the following in mind.
   `context_updates`); other JSON lines before it, such as CodeRabbit's agent output, are
   skipped, and in the `local` environment stderr is read with stdout. Labels match without
   regard to case or a `[X] ` prefix (probe runs on 2026-12-02, Fabro 0.423).
+- Fabro finds those objects by counting braces from the first byte of the node's output, which
+  is stdout and stderr in every environment (the script runs after `exec 2>&1`), and takes a
+  `"` for a string's only inside a brace, where alone a `}` counts (`directive.rs` and
+  `command.rs` of petri at the revisions Fabro 0.423 and 0.447 pin, read on 2026-12-18). So
+  text before the directive is fine only without a `{`. One left unclosed makes the directive the inside of an object that
+  never ends, and the node fails `bad_output`: a run of 2026-12-18 ended at the third such
+  failure of the steward's `wait`, over a diff in a review comment the status listed. One
+  closed after an object that carries a routing field leaves that object the last, so whoever
+  wrote the text routes the node. A routing node therefore prints no `{` of text its helper did
+  not write: `fidfab-pr-status` prints its listing with `｛` for each and says so
+  (`pr-status.md`, the steward's copy, has them as written), and `fidfab-pr-wait` the lines of
+  gh's listener likewise, not yet what gh says of its first read of the pull request. The
+  `publish` node (git's and GitHub's messages, commit subjects) and CodeRabbit's `run` (the
+  CLI's output) still print others' text as it is.
 - A fork or a rewind clones the run branch at the checkpoint into a fresh workspace: nothing
   outside git survives, `.fidfab/` and `.git/info/exclude` included. `fidfab-state` carries
   `.fidfab/` in git notes. Hooks (Fabro 0.403, probe runs on 2026-11-24):
