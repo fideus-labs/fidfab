@@ -39,7 +39,11 @@ components.
    `.fidfab/` as it was then ([Forks](#forks)).
 4. opus writes the commit, opens the PR with `gh pr create --fill`, publishes the review
    records as a pull request artifact ([The review records](#the-review-records)), then
-   rewrites the title and body from the actual diff and task context.
+   rewrites the title and body from the actual diff and task context. Then the change
+   summary for the reviewers is made ([pr-summary.md](pr-summary.md)): a script collects the
+   facts of the diff, GitHub's checks and the run's records, opus explains them, a script
+   checks the explanation against the facts, renders it and publishes it as the artifact
+   `change-summary`, with a section in the description. No failure there ends the run.
 5. The pull request gets the label `steward-in-progress`, which stays on until the history
    rewrite is over ([The steward-in-progress label](#the-steward-in-progress-label)).
    A steward loop (opus) addresses review threads, rebases on conflicts, fixes failing CI, then
@@ -79,6 +83,11 @@ components.
    meaningful messages, without changing the code, and force-pushes the pull request branch
    ([Commit history](#commit-history)). Then the label comes off, also when the history was
    left as it was.
+7. The change summary follows the pull request: where only the commits moved (checkpoints,
+   a rewrite that kept the files), the same report is bound to the new head; where the
+   steward changed the code or the base changed, its section in the description is marked
+   out of date until, after the rewrite, it is written anew
+   ([Freshness](pr-summary.md#freshness)).
 
 The models, effort levels, and tools for each step are declared in the DOT graphs under
 `.fabro/workflows/` and the components under `components/`; the prompts are plain Markdown
@@ -228,7 +237,10 @@ feedback to request a revision, pick "Approve" to continue ([interviews](https:/
 
 Inputs (`-I key=value`): `plans_dir` (default `docs/plans`, `docs/roadmap` for `large`),
 `plan_slug` (default `task`), `draft_pr` (`true`/`false`), `steward_gate` (default `true`,
-see below), `steward_auto` (default empty, see [approved reviewers](#approved-reviewers)).
+see below), `steward_auto` (default empty, see [approved reviewers](#approved-reviewers)),
+`pr_summary` (default `true`; `false` for no [change summary](pr-summary.md)) and
+`summary_evidence` (default `false`; `true` runs the commands the repository declares for
+its summaries, see [evidence producers](pr-summary.md#evidence-producers)).
 
 When `plan_slug` is left at `task` and the run starts from a topic branch (the checkout's
 current branch, or `--target OWNER/REPO@branch`), the slug becomes the run date and the branch
@@ -248,7 +260,9 @@ image built before the `astra` alias sends `astra` to Codex as a model ID, which
 is not supported. No review stage fails, but the preflight records Codex as down (`Codex: down`
 in `.fidfab/reviews/preflight.md`), Gemini does every independent review of the run in its
 place, as each review's record says, and the personal-data decision, which asks Codex whatever
-the preflight found, is not taken, so the security audit runs on every diff.
+the preflight found, is not taken, so the security audit runs on every diff. An image built
+before `fidfab-pr-summary` writes no change summary: the stage that plans it fails, the graph
+goes on without one, and the steward's wait and the hook that would bind it do nothing.
 
 ### Forks
 

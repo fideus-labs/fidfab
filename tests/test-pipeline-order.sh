@@ -3,7 +3,10 @@
 #
 # Policy: a workflow that verifies a diff (small, medium, verify) runs coverage, the ponytail
 # review (simplify), the Codex review, the Claude review, the CodeRabbit review, the security
-# review, the personal-data audit, commit and PR, the PR steward and the history rewrite, in
+# review, the personal-data audit, commit and PR, the change summary, the PR steward, the
+# history rewrite and the change summary once more (pr-summary.fabro, the one component a
+# workflow imports twice: it describes the pull request as it is opened, and again as the
+# steward and the rewrite leave it), in
 # that order. The Codex, Claude and CodeRabbit reviews are one stage of the workflow graph,
 # the review loop (review-loop.fabro), which runs the three in that order; what the loop
 # adds to them (the record of the diff, the limit, the way back) is tests/test-review-loop.sh's.
@@ -17,7 +20,7 @@ cd "$here"
 
 # The stages, as the names of their components (components/<name>.fabro), and the reviews
 # the review loop runs.
-want="coverage simplify review-loop security-review personal-data-audit commit-and-pr pr-steward logical-commits"
+want="coverage simplify review-loop security-review personal-data-audit commit-and-pr pr-summary pr-steward logical-commits pr-summary"
 want_loop="codex-review claude-review coderabbit-review"
 
 # pipeline <first> <dot files...>: prints "<file>:<components>" for every file, the components
@@ -29,7 +32,8 @@ want_loop="codex-review claude-review coderabbit-review"
 # reviews without exactly one <first>, a stage with several edges out, a loop, an edge
 # from off the chain into a stage after the first (it skips the stages before; the review
 # loop's way back enters its first), a stage
-# imported a second time (the copy off the chain runs out of order), and an edge the scanner
+# imported a second time (the copy off the chain runs out of order; the change summary alone
+# may come twice, on the chain, and where it does is in the order checked), and an edge the scanner
 # cannot read (a quoted id, a {group}, a chain continued on the next line).
 # shortcut: statements are read line by line, like tests/test-effort-levels.sh; an import
 # attribute wrapped onto the line after its node id is not seen.
@@ -47,7 +51,7 @@ pipeline() {
       return s
     }
     function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
-    function finish(   id, n, reviews, at, out, m, next_ids, visited, first, src, j, imports, again) {
+    function finish(   id, n, reviews, at, out, m, next_ids, visited, first, src, j, imports, again, chained) {
       n = 0; reviews = 0; again = 0
       for (id in comp) {
         if (comp[id] == first_component) { at = id; n++ }
@@ -61,7 +65,8 @@ pipeline() {
         while (1) {
           out = out (out == "" ? "" : " ") comp[at]
           visited[at] = 1
-          if (imports[comp[at]] > 1) again = 1
+          if (imports[comp[at]] > 1 && comp[at] != "pr-summary") again = 1
+          chained[comp[at]]++
           m = split(trim(succ[at]), next_ids, " ")
           if (m > 1) { out = out " ?"; break }
           if (m == 0 || !(next_ids[1] in comp)) break
@@ -73,6 +78,8 @@ pipeline() {
           m = split(trim(succ[src]), next_ids, " ")
           for (j = 1; j <= m; j++) if (next_ids[j] in visited && next_ids[j] != first) entered = 1
         }
+        # The change summary twice is allowed on the chain alone: a copy off it runs out of order.
+        if (imports["pr-summary"] > chained["pr-summary"]) again = 1
         if (unread || entered || again) out = out " ?"
       }
       print file ":" out
@@ -155,6 +162,22 @@ fixture again '  early    [import="components/claude-review.fabro"]
   codex    [import="components/codex-review.fabro"]
   claude   [import="components/claude-review.fabro"]
   start -> early -> coverage -> codex -> claude -> done'
+# The change summary alone may come twice: where, the order says.
+fixture summaries '  coverage [import="components/coverage.fabro"]
+  ship     [import="components/commit-and-pr.fabro"]
+  first    [import="components/pr-summary.fabro"]
+  steward  [import="components/pr-steward.fabro"]
+  second   [import="components/pr-summary.fabro"]
+  start -> coverage -> ship -> first -> steward -> second -> done'
+# A third copy of the change summary, off the chain.
+fixture extra '  coverage [import="components/coverage.fabro"]
+  ship     [import="components/commit-and-pr.fabro"]
+  first    [import="components/pr-summary.fabro"]
+  steward  [import="components/pr-steward.fabro"]
+  second   [import="components/pr-summary.fabro"]
+  third    [import="components/pr-summary.fabro"]
+  start -> coverage -> ship -> first -> steward -> second -> done
+  start -> third -> done'
 fixture wrapped '  coverage [import="components/coverage.fabro"]
   codex    [import="components/codex-review.fabro"]
   claude   [import="components/claude-review.fabro"]
@@ -168,7 +191,7 @@ fixture withloop '  coverage [import="components/coverage.fabro"]
   security [import="components/security-review.fabro"]
   start -> coverage -> reviews -> security -> done'
 got="$(cd "$fix" && pipeline coverage ok.fabro old.fabro none.fabro nocoverage.fabro simplifyonly.fabro twice.fabro \
-  fork.fabro loop.fabro quoted.fabro grouped.fabro entry.fabro again.fabro wrapped.fabro looponly.fabro withloop.fabro)"
+  fork.fabro loop.fabro quoted.fabro grouped.fabro entry.fabro again.fabro summaries.fabro extra.fabro wrapped.fabro looponly.fabro withloop.fabro)"
 expected="ok.fabro:coverage codex-review claude-review
 old.fabro:coverage coderabbit-review codex-review claude-review
 none.fabro:
@@ -181,6 +204,8 @@ quoted.fabro:coverage codex-review ?
 grouped.fabro:coverage ?
 entry.fabro:coverage codex-review claude-review ?
 again.fabro:coverage codex-review claude-review ?
+summaries.fabro:coverage commit-and-pr pr-summary pr-steward pr-summary
+extra.fabro:coverage commit-and-pr pr-summary pr-steward pr-summary ?
 wrapped.fabro:coverage ?
 looponly.fabro:?
 withloop.fabro:coverage review-loop security-review"
