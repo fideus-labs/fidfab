@@ -34,6 +34,27 @@
   deleted, and whether its page is seen by anyone but those who see the pull request, was
   not checked. Read the records before the pull request stage when a review may quote
   personal data: what they publish may not be removable.
+- No live run has published the change summary yet either ([pr-summary.md](pr-summary.md)).
+  It is the same request with the type `embedded_html` and a `commit_oid`, which was read in
+  GitHub's OpenAPI description and never sent: how the Artifacts tab shows the HTML page, the
+  size it takes, which version it lists while Fabro's checkpoints move the head between
+  two publications, and whether GitHub takes a `commit_oid` other than the head's were not
+  seen (the head is sent its version first, so such a refusal costs the commit below alone). The helper is tested against a stub of `gh`
+  (`tests/test-pr-summary.sh`), and its drawing by its geometry, not by eye. Where GitHub
+  refuses the page, a smaller one, then the Markdown report, then the description's section
+  alone carry the summary, and the report stays in `.fidfab/summary/`. A summary is a
+  model's explanation held to collected facts: the check proves that the facts it cites
+  exist and that a status is what its evidence says, not that the prose is right
+  ([what it is held to](pr-summary.md#the-explanation-and-what-it-is-held-to)).
+- The change summary's evidence producers are commands of the repository, run only with
+  `-I summary_evidence=true`, without the run's tokens in their environment but as the
+  sandbox's user, with its network and file system: no jail. Such a command can read the
+  run's tokens where that user can (its parents' environment in `/proc`, Fabro's git
+  credential store), so approve it only for branches you would let run tests. A producer that
+  declares `lfs = true` has every Git LFS file of the commit fetched for its checkouts, not
+  only those it reads.
+  `.fidfab/summary/`, their images included, is saved to `origin` in git notes with the rest
+  of `.fidfab/`.
 - Fabro ends a run at a node's third failure with the same message, counted over the whole run,
   however many retries worked between (probe runs on 2026-12-02, Fabro 0.423). The nodes that
   call CodeRabbit route instead of failing, so its gate can be retried in every pass; the
