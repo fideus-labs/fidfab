@@ -147,10 +147,11 @@ a Docker sandbox image and tests. Keep the following in mind.
   or the skills step of `docker/Dockerfile` (it runs the nvidia stage's install step and the
   skills step), to the order of its layers, to the runtime `tests/test-image.sh` picks or its
   list of tests, or to `.github/workflows/image.yml`. The order is for Docker's cache, which
-  CI's cold build of the image does not have. `build.sh` passes the host's `claude`
-  and `codex` versions as floors, so the agents' layer and all after it are rebuilt whenever
-  the host's have moved: what installs without an agent (the CodeRabbit CLI, Serena,
-  cocoindex-code) goes above the agents, which are in the last stage. `docker/rootfs/` is
+  CI's cold build of the image does not have. `build.sh` passes the host's `claude` and `codex`
+  versions as floors (`claude` at 2.1.354 at least, the first that takes `opus` for Opus 5.6),
+  so the agents' layer and all after it are rebuilt whenever the host's have moved: what
+  installs without an agent (the CodeRabbit CLI, Serena, cocoindex-code) goes above the agents,
+  which are in the last stage. `docker/rootfs/` is
   copied after the baked clone's warm build, so a helper edit does not redo it; only what the
   clone and the warm build run (`ssh_known_hosts`, `fidfab-warm-cache`) is copied ahead of
   them. The image has two targets,
@@ -167,9 +168,25 @@ a Docker sandbox image and tests. Keep the following in mind.
   variable, and hands the `+cuNNN` it gets to `uv tool install --torch-backend`. For a driver
   older than every CUDA build uv knows (418.39) torch resolves `+cpu`, and the stage fails.
 - `tests/test-model-aliases.sh` must pass after any change to a `.fabro`, a `fidfab-*-acp`
-  wrapper or `tests/check-model-aliases.sh` (`validate-workflows.sh` runs the check too).
+  wrapper or `tests/check-model-aliases.sh` (`validate-workflows.sh` runs it too).
   Workflows pass model aliases (`--model astra`), never literal IDs; exact IDs are pinned with
-  `FIDFAB_MODEL_*` in `[run.environment.env]`.
+  `FIDFAB_MODEL_*` in `[run.environment.env]`. Every Claude node passes `--model opus`: `fable`
+  is no alias of `fidfab-claude-acp` since its stages moved to opus (2026-12-22), so the check
+  fails on a node that names it, on one that names the wrapper's other alias (`sonnet`, kept
+  for a direct caller), and on one without `--model`, which would run the account's default
+  model (a wrapper takes no `--model` only where its aliases list `""`, as Codex's do). An
+  alias is resolved by the Claude Code the stage runs, which `claude-agent-acp` takes from its
+  own SDK unless `CLAUDE_CODE_EXECUTABLE` names one; that CLI lags the image's `claude`
+  (2.1.353 took `opus` for claude-opus-5-5, the image's 2.1.354 for claude-opus-5-6: requests
+  to a stub API, 2026-12-22), so `fidfab-claude-acp` hands the adapter the image's `claude`,
+  which `build.sh` keeps at the host's version or newer, and at 2.1.354 at least. Not one older
+  than the `minimumClaudeCodeVersion` of the adapter's `package.json` (2.1.327 in 0.119.0; an
+  image built with an old `CLAUDE_CODE_VERSION`), which fails every session at its start: the
+  adapter keeps its own CLI then, as for a `claude` whose version the wrapper cannot read, and
+  the wrapper warns. An adapter that names no minimum, or whose `package.json` the wrapper
+  cannot read, is held to 2.1.328: 0.114.0 to 0.118.1 name none and need 2.1.326 to 2.1.328 all
+  the same (their READMEs; 0.118.1 with a `claude` that says 2.1.325 failed `session/new`,
+  2026-12-22).
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,

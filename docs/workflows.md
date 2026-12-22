@@ -11,12 +11,12 @@ components.
    CodeRabbit is down, or when neither Codex nor Gemini answers; Codex alone down is recorded, and
    Gemini reviews in its place. Each check is one short request to its model, which a metered
    account pays for like any other. For `medium` and
-   `large`, a Claude Code (fable) session first produces planning documents and pauses at a
+   `large`, a Claude Code (opus) session first produces planning documents and pauses at a
    human gate; you approve or type feedback, as many rounds as needed.
 2. Claude Code implements the approved plan in the sandbox.
 3. The verification pipeline runs over the diff: coverage of uncovered behaviour (opus), a
-   [ponytail](https://github.com/DietrichGebert/ponytail) review (fable) that simplifies the
-   change, Codex (astra) review, Claude (fable) review, CodeRabbit review and autonomous fix
+   [ponytail](https://github.com/DietrichGebert/ponytail) review (opus) that simplifies the
+   change, Codex (astra) review, Claude (opus) review, CodeRabbit review and autonomous fix
    (opus), a security review, a personal-data decision with an optional Cloudflare security
    audit, each followed by an opus "verify and address" pass that writes a Markdown record of
    the approach taken per finding. The ponytail review is the `ponytail-review` skill of the
