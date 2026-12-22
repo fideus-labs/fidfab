@@ -232,8 +232,9 @@ ENV MCP_TIMEOUT=60000
 # Agents: Claude Code, Codex, and their ACP adapters
 # ---------------------------------------------------------------------------
 # In the last stage, below everything that is installed without an agent: docker/build.sh
-# passes the host's claude and codex versions as floors, so this layer and every layer after
-# it are rebuilt whenever the host's agents have moved on, which is often. The toolchains,
+# passes the host's claude and codex versions as floors (and claude's own, 2.1.354, where the
+# host's is older), so this layer and every layer after it are rebuilt whenever the host's
+# agents have moved on, which is often. The toolchains,
 # the CodeRabbit CLI, Serena and cocoindex-code with its torch (gigabytes of download) are
 # above it and stay cached. What is installed for an agent comes after: the skills, and the
 # ponytail plugin, which needs one (Claude Code installs it, and its step keeps the
