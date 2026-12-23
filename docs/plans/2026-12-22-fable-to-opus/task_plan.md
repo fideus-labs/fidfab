@@ -5,7 +5,7 @@
 Every Claude stage of fidfab that ran on the `fable` alias (planning, the roadmap, the
 implementation, the ponytail review and the Claude review) runs on `opus`, as the other Claude
 stages already do. The owner's reason: Opus 5.6 beats Fable 5.2 on many benchmarks. No
-workflow names `fable` afterwards, and the lint keeps it that way.
+workflow names `fable` afterward, and the lint keeps it that way.
 
 ## Current Phase
 

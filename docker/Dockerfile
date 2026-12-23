@@ -351,8 +351,8 @@ ENV PONYTAIL_DEFAULT_MODE=off
 # helpers comes after it as well, hence --chmod here. tests/test-build.sh holds this order.
 COPY docker/rootfs/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts
 COPY --chmod=0755 docker/rootfs/usr/local/bin/fidfab-warm-cache /usr/local/bin/fidfab-warm-cache
-# The repository this image is specialised for. The clone is used as a warm
-# cache (compiled artefacts, pixi environments, node_modules) and as a
+# The repository this image is specialized for. The clone is used as a warm
+# cache (compiled artifacts, pixi environments, node_modules) and as a
 # `git clone --reference` source when Fabro does not clone the repo itself.
 # Declared here rather than at the top so that building for another repository
 # reuses every cached layer above.

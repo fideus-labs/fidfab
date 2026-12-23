@@ -84,11 +84,11 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 
 | Component | What it does |
 |---|---|
-| `bootstrap.fabro` | Materialises credentials, ensures the checkout (deepens Fabro's shallow clone, or clones from the image's baked-in repo), attaches warm caches, records base/head refs and the plan slug |
-| `coverage.fabro` | opus checks the diff for uncovered behaviour and adds tests |
+| `bootstrap.fabro` | Materializes credentials, ensures the checkout (deepens Fabro's shallow clone, or clones from the image's baked-in repo), attaches warm caches, records base/head refs and the plan slug |
+| `coverage.fabro` | opus checks the diff for uncovered behavior and adds tests |
 | `simplify.fabro` | opus reviews the diff with the `ponytail-review` skill of the [ponytail](https://github.com/DietrichGebert/ponytail) plugin (bugs, risks, load, missing tests, speed, and code that can go), then a second opus session verifies each finding and implements the valid ones |
 | `preflight.fabro` | Before the run's work starts, tries each wall's tool for real (CodeRabbit logged in, Codex and Gemini answering), and Claude, which the other stages run on, and records their state in `.fidfab/reviews/preflight.md`; stops at a gate when CodeRabbit is down, no independent reviewer answers or Claude does not (out of its usage limit, logged out) (re-check, or run with it down, recorded) |
-| `codex-review.fabro` | Codex (astra) review with the prioritised review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, Gemini 4 Neon (on Vertex AI through LiteLLM, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error, however many retries worked between); when both fail, a gate (retry once the limit is lifted, since Gemini's third failure in the run ends it, or continue without it, recorded in `.fidfab/reviews/`) |
+| `codex-review.fabro` | Codex (astra) review with the prioritized review prompt, then opus verifies and addresses, writing `docs/plans/<slug>/review-codex.md`; when Codex fails, Gemini 4 Neon (on Vertex AI through LiteLLM, another vendor) reviews in its place and says so, and so does every later review of the run once Codex has failed, here or at the preflight (Fabro ends a run whose node fails three times with the same error, however many retries worked between); when both fail, a gate (retry once the limit is lifted, since Gemini's third failure in the run ends it, or continue without it, recorded in `.fidfab/reviews/`) |
 | `claude-review.fabro` | Same review by Claude (opus), then a second opus session verifies and addresses |
 | `coderabbit-review.fabro` | `coderabbit review --agent` in a script node that routes to a gate unless the review completed (routes, not fails: Fabro ends a run at a node's third failure, however many retries worked between); if CodeRabbit is not logged in it waits 3 minutes and checks again; a review that cannot run stops at a gate (retry, or Claude's built-in code review, recorded as such, which then does every later review of the run too); opus fixes issues following section "4. Fix Issues (Autonomous Workflow)" of the [CodeRabbit code-review skill](https://github.com/coderabbitai/skills) |
 | `review-loop.fabro` | The three reviews above as one stage: Codex, Claude, CodeRabbit, then a script compares the branch diff with the one the pass began with; while a pass changed it, the three review the changed code again, five passes at most, and each pass's records are kept (`.fidfab/reviews-<n>/`). It imports the three components, so `scripts/sync-components.sh` puts it beside the workflow graph: `import="review-loop.fabro"` |
@@ -280,7 +280,7 @@ See [`docs/testing.md`](docs/testing.md) for every test and what it checks, and
 - [Workflows](docs/workflows.md) -- the pipeline in detail, effort levels, running workflows,
   review-comment gates, commit history, and using fidfab from another repository
 - [Change summary](docs/pr-summary.md) -- the evidence-backed summary a run publishes on its
-  pull request: formats, evidence producers, freshness, failure behaviour, a dry run
+  pull request: formats, evidence producers, freshness, failure behavior, a dry run
 - [GitHub token](docs/github-token.md) -- a GitHub App or a scoped token for Fabro runs
 - [Vertex AI through LiteLLM](docs/vertex-ai-litellm.md) -- Google Cloud project, service
   account, monitoring, and proxy setup

@@ -14,7 +14,7 @@ scripts/setup.sh litellm    # or one step at a time
 
 The script does not create or start the LiteLLM proxy, which needs your Google Cloud project
 and service-account key. Run the `scripts/litellm-proxy.sh` commands from step 2 below before
-the guided setup (or rerun `scripts/setup.sh litellm` afterwards); otherwise the `litellm` step
+the guided setup (or rerun `scripts/setup.sh litellm` afterward); otherwise the `litellm` step
 only reports the proxy as missing and its model tests fail.
 
 The steps below are what the script does, if you prefer to run them yourself.
@@ -309,7 +309,7 @@ claude setup-token                       # on the host, logs in with your Claude
 fabro secret set CLAUDE_CODE_OAUTH_TOKEN # paste the sk-ant-oat… token
 ```
 
-`claude-agent-acp` honours Claude Code's environment, so the token and `ANTHROPIC_MODEL`
+`claude-agent-acp` honors Claude Code's environment, so the token and `ANTHROPIC_MODEL`
 select the account and model. Every Claude stage passes the `opus` alias, which Claude Code
 takes for the latest Opus it knows; set `FIDFAB_MODEL_OPUS` in `[run.environment.env]` to pin an exact
 model ID. The Claude Code that resolves it is the image's `claude`, which `fidfab-claude-acp`
