@@ -3,7 +3,7 @@
 #
 # Usage:
 #   docker/build.sh                                  # generic image (no baked repo)
-#   docker/build.sh https://github.com/OWNER/REPO    # image specialised for a target repo
+#   docker/build.sh https://github.com/OWNER/REPO    # image specialized for a target repo
 #   docker/build.sh https://github.com/OWNER/REPO main fidfab:ngff-zarr
 #   docker/build.sh git@github.com:OWNER/REPO        # private repo over SSH (uses ssh-agent)
 #   docker/build.sh --nvidia [REPO [REF [IMAGE]]]    # torch on the host's NVIDIA GPU
