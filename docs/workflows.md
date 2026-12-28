@@ -77,7 +77,8 @@ components.
    log and, once, in a comment on the pull request, and comes back to the conflict after each
    wait. Remove the file from the base branch (`git rm -r --cached .fidfab`, then commit and
    push the removal), or rewrite the branch so that none of its commits touches `.fidfab/`,
-   and its next round rebases.
+   and its next round rebases. A change to a workflow file that GitHub refuses stops the loop at
+   a gate ([Workflow files GitHub refuses](#workflow-files-github-refuses)).
 6. When the steward leaves the PR green and quiet, opus rewrites the branch's commits (Fabro's
    per-stage checkpoints and the fixes made along the way) into logically related commits with
    meaningful messages, without changing the code, and force-pushes the pull request branch
@@ -229,7 +230,8 @@ Against another repository, from anywhere:
 fabro run fideus-labs/fidfab:small --environment fidfab --goal-file task.md --target OWNER/REPO@feature-branch
 ```
 
-Human gates (plan and roadmap approvals, steward screening and reply approval) are answered
+Human gates (plan and roadmap approvals, steward screening and reply approval, a workflow file
+GitHub refuses) are answered
 in the terminal when `fabro run` is attached, or in the run page of the Fabro web UI; type
 feedback to request a revision, pick "Approve" to continue ([interviews](https://docs.fabro.sh/human-tools/interviews)). Use
 `--auto-approve` only for unattended runs. `fabro steer` can redirect an agent mid-step, and
@@ -549,6 +551,161 @@ The last editor is checked because a person with write access can edit anyone's 
 a person can push to the branch as well). With `steward_gate=false` the input does nothing:
 that steward takes every thread already.
 
+### Workflow files GitHub refuses
+
+GitHub rejects a push that changes a file under `.github/workflows/` from a token without the
+Workflows permission, which a run's token as a rule lacks ([github-token.md](github-token.md)).
+With such a commit on the branch every later push fails too, Fabro's checkpoints included. The
+pull request then stays as it was, and the steward would answer its failed checks round after
+round. So each status check first looks for commits that change such a file and that GitHub does
+not have (`fidfab-pr-unpushable`). While there are any, the loop stops at a human gate, with
+`steward_gate=false` too, before any thread, conflict or check is worked on, and the wait before
+that check ends at once. The threads are not read either, so a query of theirs that fails does not
+keep the gate from you. Nor does one of the checks (a token that may not read them), as long as the
+pull request itself can be found: the listing then says that they are not known. The gate lists the
+commits and what they change there:
+
+- **[R] Re-check**, once you have pushed the branch with a credential that has the permission, from
+  a checkout of your own ([the commands are below](#pushing-without-giving-the-sandbox-a-credential)),
+  not from the sandbox. A branch the steward rebased onto the base branch takes a forced push, which
+  `git push --dry-run --force-with-lease --force-if-includes origin HEAD:refs/heads/<branch>` tries
+  first, in the sandbox (`fabro sandbox ssh <run>`) and with the run's own token. Leave
+  neither option out: each check fetches the branch, so the lease alone would also let you
+  overwrite what someone pushed after the rebase. Where git rejects this push, look for commits the
+  rebase never had (`git log --cherry-pick --right-only HEAD...origin/<branch> -- .`), bring them
+  in (`git cherry-pick`), and push with `--force-with-lease=<branch>:<commit>`, the commit being the
+  tip of GitHub's branch you looked at (in the commands below, leave out the dry run). What git does not reject is a push that brings back a commit
+  someone took off GitHub's branch: before you push a rebased branch, look at what that branch had
+  and has no longer, by the sandbox's record (reflog) of it:
+
+  ```sh
+  branch="$(git branch --show-current)"
+  tips="$(git log -g --format=%H "origin/$branch")"
+  test -n "$tips" || echo "STOP: no reflog, so nothing tells what GitHub's branch had"
+  tips+=" $(git rev-parse -q --verify "origin/$branch@{$(wc -l <<<"$tips")}" || true)"
+  git log --format='%h %s' $tips --not "origin/$branch"
+  ```
+
+  The commits an earlier forced push of the run replaced are listed there too; the copy of one a
+  person took off comes off the rebased branch first (`git rebase -i`). Where it says `STOP`, or git
+  reports an error, an empty list means nothing: do not push before you have compared the commits you
+  would push (`git log origin/<branch>..HEAD`) with the pull request, whose timeline on GitHub names
+  the forced pushes and what they replaced. Typed text re-checks as well.
+  Once the pull request is green and quiet, the run rewrites the history with its own token, and
+  the new commits hold the workflow change again. GitHub may refuse them as it did the first: the
+  history then stays as you pushed it, the checkpoints included, and the rewrite reports why.
+- **[T] Take the change off the branch**: an agent posts those changes as a patch in a comment on
+  the pull request, for you to apply, then takes them, and nothing else, out of the commits
+  GitHub does not have and pushes the rest. Where the comment fails, or the patch holds a secret or
+  personal data, which the agent is told not to post, the branch stays as it is
+  and the gate comes back. It is a stage of its own that only this choice starts;
+  the steward leaves such a branch alone. A reply not posted yet whose fix was such a change then
+  says that it is left to a person, and leaves its thread open. Those replies change right before
+  the branch does: a stage cut short between the two leaves the refused commits on the branch, and
+  the gate comes back before any reply is posted.
+  In three cases it changes nothing, says so in a comment on the pull request, and the gate comes
+  back: where GitHub's branch, or a commit it would put on top, has files in `.fidfab/`, which
+  would replace the run's own records; where the steward rebased the branch and GitHub refused
+  that push, as it does when the branch and the base both changed a workflow file, which only [R]
+  or [E] gets past, also where GitHub's branch was taken back to a commit of the base since; and
+  where you rewrote the branch on GitHub (dropped a commit, "Update with rebase"), since the run
+  still has what you took off and would push it back, also under the new hash a rebase of the
+  steward's gave it (told by author, author date and subject). For that one, run
+  `git rebase --onto origin/<branch> <the first commit listed>` in the sandbox, with the commits
+  the comment lists, and re-check. They are listed newest first, so this leaves out the newest and
+  all below it. Not where `git log --merges <the first commit listed>..HEAD`
+  prints a merge: the rebase can then bring back a commit you took off, and drops what the merge
+  changed itself, such as a conflict's resolution. Nor where
+  `git log origin/<branch>..<the first commit listed>` prints a commit the comment does not list,
+  which the rebase would drop as well, nor where the comment names an altered copy: a commit you
+  took off that is not what a rebase makes of the one GitHub had, by a conflict resolved in it or by
+  a change made in the sandbox and nowhere else. The comment has the commands that show the
+  difference, and what of it is to stay is for you to say. In these cases, note the commit HEAD is
+  at, start from `origin/<branch>` (`git reset --hard`), cherry-pick the commits the comment names
+  to keep, in its order, make the changes of each merge (`git show --remerge-diff <merge>`) again by
+  hand, without what a merge took from a listed commit, and compare the result with the commit you
+  noted (`git diff`): it lacks the changes of the listed commits, but for what you kept of an altered copy,
+  it has those of the commits only GitHub's branch has (`git log <the commit you noted>..origin/<branch>`),
+  and nothing else differs.
+  Nor does it change anything where a branch on GitHub, the pull request's or another, has one of
+  the listed commits by then, pushed while the gate was open: it posts no patch, and the gate comes
+  back for what GitHub still lacks.
+  It also changes nothing where one of its checks fails: GitHub's branch cannot be fetched, or the
+  sandbox has no record (reflog) of what that branch had, so nobody can tell whether you took
+  something off it. The comment names the error, and [R] or [E] gets past.
+  One rewrite it cannot see: a commit that was pushed and that you took off GitHub's branch again
+  before the sandbox next fetched the branch. Fabro's pushes leave no record there, so the commit
+  counts as one GitHub never had, and [T] pushes it back. Each status check fetches, so this
+  concerns mostly what you took off before the steward began, or while it waited an hour after a
+  failure. If you rewrote the branch, compare `git log origin/<branch>..HEAD` in the sandbox with
+  the forced pushes in the pull request's timeline before you choose [T], and take such a commit off
+  the sandbox's branch first (`git rebase -i`).
+- **[E] End the steward**: the pull request stays as GitHub has it and the history is not
+  rewritten. The commits the run made since are in its sandbox alone. A run with `--auto-approve`
+  takes this one, the gate's first choice.
+
+Whatever you choose, the text of the refused changes is not in the sandbox alone. The listing (the
+commits' subjects and what they change in workflow files, cut at 20000 characters) is in `.fidfab/`, a copy of which
+goes to origin in the run's git notes before the gate asks you ([Forks](#forks)), or in a forked
+run with a later stage. Whoever can read the repository can read it there, and GitHub's push
+protection does not look into it. If the listing holds a secret, rotate it at once, and once the
+run is over delete the notes, as for a held commit
+([Review comments are untrusted](#review-comments-are-untrusted)).
+
+#### Pushing without giving the sandbox a credential
+
+After [R] the agents go on in the same sandbox, reading CI logs and review comments. A credential
+that may change workflow files, left there, is theirs to use, and a workflow file can reach the
+repository's Actions secrets. So do not log in with `gh auth login` in the sandbox, which stores
+the token in the agents' home directory, and put no token in a push URL or a file there. Take the
+commits out instead. In the sandbox, once you have looked at what [R] says of a rebased branch:
+
+```sh
+branch="$(git branch --show-current)"
+git push --dry-run --force-with-lease --force-if-includes origin "HEAD:refs/heads/$branch" &&
+  git bundle create /tmp/push.bundle "origin/$branch..HEAD" &&
+  echo "branch=$branch tip=$(git rev-parse "origin/$branch")"
+```
+
+Copy the bundle (`fabro sandbox cp <run>:/tmp/push.bundle .`) to a full clone of your own, set
+`branch` and `tip` there to what the last line printed, and look at what the commits change in
+workflow files, since an agent wrote them and the gate's listing is cut (for a rebased branch, the
+base branch's own changes are shown too). `git diff` shows what the push changes in all, also where
+a merge took a file as one of its parents has it, which `git log` leaves out:
+
+```sh
+git fetch origin && git fetch ./push.bundle HEAD &&
+  git diff "$tip" FETCH_HEAD -- .github/workflows &&
+  git log -p -c --full-history "$tip..FETCH_HEAD" -- .github/workflows
+```
+
+Then push:
+
+```sh
+git fetch origin && git fetch ./push.bundle HEAD &&
+  git push --force-with-lease="$branch:$tip" origin "FETCH_HEAD:refs/heads/$branch"
+```
+
+The lease names the commit the sandbox saw on GitHub's branch, so git rejects the push where that
+branch has moved since; `--force-if-includes` would look at your clone's own record, which has
+nothing of the rebase. If you have to push from the sandbox all the same, use a short-lived
+token for this repository alone, and revoke it before you choose [R].
+
+A CI fix that needs a workflow file stops there as well: the steward leaves its commit on the
+branch, unpushed, for the next check to find. If you have it taken off and the check still fails
+without it, the steward makes it again and the gate comes back; apply the patch first, or end the
+steward.
+
+A commit GitHub has is never listed, so a token with the permission stops nothing, and neither
+does a change the base branch has. A push that failed for another reason (the network) can show a
+workflow file here that GitHub would take: re-check. Where origin cannot be fetched, the check
+says so and the round goes on without it, but not to its end: a pull request that is otherwise
+done is looked at twice more, ten seconds apart, and then stops at this gate, whose listing says
+that it is not known whether GitHub refuses anything. [R] looks again. [T] finds no commit to take
+off there, and the gate comes back only after the wait, three hours at most. With an image that has
+the check and a copy of `pr-steward.fabro` from before the gate, the steward ends there instead of
+stopping.
+
 ### Commit history
 
 Fabro commits a checkpoint after every stage (`fabro(<run id>): <stage> (success)`, holding
@@ -562,7 +719,7 @@ discarding anyone's work or hiding work nobody approved:
 - it runs only when the steward's last status check said `done` (`fidfab-pr-status` records
   its label as `context.pr_status`; an image built before that sets no key, and the rewrite is
   skipped until you rebuild it). When the steward stops for another reason (no pull request,
-  or an incomplete reply preview), the history is left as it is. After an incomplete
+  an incomplete reply preview, or a workflow file GitHub refuses), the history is left as it is. After an incomplete
   preview, the commits drafted for replies a human has not approved are held back, off the
   branch, unless their stage did not hold them: those Fabro's checkpoint push has published,
   and a rewrite would fold them into the reviewed commits, where they could no longer be

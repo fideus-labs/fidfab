@@ -36,7 +36,10 @@ Each workflow requests these in `[run.integrations.github.permissions]`:
 Workflows (write) is left out: without it GitHub rejects a push that changes a file under
 `.github/workflows/`. Fabro's App never asks for it, and a `gh` login has no `workflow` scope
 unless you added it, so runs cannot edit CI configuration. Only a token with that scope, such
-as a classic token created with it, lets them.
+as a classic token created with it, lets them. A run that commits such a change all the same
+stops at a gate of the steward, once its pull request is open and as long as GitHub lacks the
+commit ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)). Before that
+there is no gate: a run whose pull request cannot be opened for such a file ends without one.
 
 ## GitHub App (recommended)
 

@@ -81,12 +81,14 @@ a Docker sandbox image and tests. Keep the following in mind.
   `.fidfab/reviews-<n>/`: the test fails when the steward's prompts or a partial they include,
   `partials/workspace.md` as well (outside that paragraph), `pr-steward.fabro`, the
   `fidfab-pr-*` helpers or their jq name one of them. Of the prompts `pr-steward.fabro` names,
-  only `pr-steward.md` carries that paragraph; the others include `partials/steward-replies.md`.
+  only `pr-steward.md` carries that paragraph; the others include `partials/steward-replies.md`,
+  but for `pr-steward-takeoff.md`, whose stage answers no thread and is shown none.
   A rebase overwrites an ignored file without a word, so the steward's merge-conflict step
   checks the fetched base branch, and the branch's commits a rebase would replay, for
   `.fidfab/` before it rebases onto it, and when it finds a file there leaves the conflict to
   a person and says so on the pull request (`gh pr comment`); its CI step brings the base in
-  only that way.
+  only that way. `pr-steward-takeoff.md` checks the pull request's branch, and the commits it puts
+  on top of it, in the same way.
 - `tests/test-pr-summary.sh` must pass after any change to `fidfab-pr-summary`, `pr_summary.py`,
   `pr-summary.schema.json`, `pr-summary.fabro`, `pr-summary.md`, the `wait` node of
   `pr-steward.fabro`, a workflow graph, the `pr_summary` and `summary_evidence` inputs or the
@@ -190,9 +192,10 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-codex-model.sh` must pass after any change to `fidfab-codex-acp` or
   `docker/config/codex-config.toml`.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
-  `fidfab-pr-reply`, `fidfab-pr-commits`, `fidfab-pr-wait`, `fidfab-pr-label`, `quote.jq`,
-  `checks.jq`, the mark, wait, backoff, auto or publish node of `pr-steward.fabro`, `pr-steward.md`,
-  `pr-steward-revise.md`, `partials/steward-replies.md` or a workflow graph's `stall_timeout`.
+  `fidfab-pr-reply`, `fidfab-pr-commits`, `fidfab-pr-wait`, `fidfab-pr-label`,
+  `fidfab-pr-unpushable`, `quote.jq`,
+  `checks.jq`, the mark, wait, backoff, auto, takeoff or publish node of `pr-steward.fabro`,
+  `pr-steward.md`, `pr-steward-takeoff.md`, `pr-steward-revise.md`, `partials/steward-replies.md` or a workflow graph's `stall_timeout`.
   Only `fidfab-pr-reply` resolves a review thread or replies to
   one, from the checkout's top level wherever it is started, in one order: push, resolve, reply. It
   stops at the first step that fails and names it, so no thread is resolved for a fix GitHub does
@@ -247,6 +250,63 @@ a Docker sandbox image and tests. Keep the following in mind.
   answer in its own thread; only the bot's own settings keep strangers from it
   (`chat.allow_non_org_members: false` in `.coderabbit.yaml`). The prompts say what an unscreened listing is, not that a human screened it: that is
   the listing's to say.
+  `fidfab-pr-unpushable` lists the commits that change a file under `.github/workflows/` and that
+  GitHub lacks after Fabro's push, by a pruning fetch of every branch: what a deleted one had
+  GitHub refuses again. While there are any, `fidfab-pr-status` says `unpushable`
+  before any other label and before it reads a thread (a query that failed would fail the stage,
+  and nobody would be told), both status checks lead to the human gate of that name, and
+  `fidfab-pr-wait` returns at once: no push gets through, so the steward would go round on the
+  pull request's old head. The wait asks with its listener started, since that fetch takes time in
+  which an event would be lost, and only of a pull request it could read: the status check after it
+  would fail on one it could not, round after round without a pause. That one takes the pull
+  request's identity alone (number, URL and head) where the query with the checks fails and such a
+  commit is there, or a token that may not read checks would end the run at the third failure with
+  nobody told; with no such commit it fails as before. Where origin cannot be
+  fetched, the round goes on as without the check, but for one that would be `done`, after which no
+  check asks again: that one looks twice more and then says `unpushable`, under a heading of its
+  own (`pending` would wait and ask for good where origin never answers). `[E]` is the gate's first
+  edge, the one `--auto-approve` takes. `pr-steward.md` therefore has the steward leave a CI fix
+  GitHub refuses on the branch, not drop it. The listing is no approval: a status check that fails after it wrote
+  one starts the steward (the `outcome=failed` edge), so `pr-steward.md` has it leave such a branch
+  as it is, and only the gate's `[T]` leads to `takeoff`, the stage that takes the change off. It
+  posts the patch before it rewrites a commit, and moves the branch once, to the complete
+  rewrite, in one command with the queued replies that go with it, the replies first: a stage that
+  fails is pushed with its checkpoint all the same, and the next round posts the replies it finds,
+  unless the refused commits are still on the branch, which stops at the gate. It leaves a
+  branch that was rebased since GitHub got it to a person (HEAD then lacks a commit that
+  `origin/<branch>` has or, by its reflog, had, and has commits of the base that one lacks among
+  its first parents; a person's push to the branch alone does not stop it, nor does a rebase whose
+  forced push went through, also where the base was merged in since, which the first parents pass
+  by; its tip alone does not tell, since GitHub's branch taken back to the base is in the
+  rebased HEAD), and one a person rewrote on GitHub (HEAD has commits that the reflog of
+  `origin/<branch>` has and its tip has not, told by author, author date and subject, since a rebase
+  here gives them new hashes: where the person built on the commit of the base it went onto, HEAD has
+  no commit of the base that GitHub's branch lacks; `merge-base --fork-point` names none where the
+  person built on a checkpoint nobody fetched here; the rebase it tells that person to make is only
+  for a branch without a merge after the first lost commit, without a commit below that one that is
+  not lost, and without a copy whose change is not the one GitHub had, since an amend keeps those
+  three as well: a resolved conflict looks the same, so the person decides. The copy is compared
+  with the tree a rebase makes of GitHub's commit in its place, `git merge-tree`: `git range-diff`
+  prints `=` for two versions of a binary file, a new file's mode and the same edit in another
+  place, and blob IDs differ where the base changed the file as well; a conflict, which the exit
+  status of `git merge-tree` tells, makes it an altered copy whatever the trees say, since of a
+  binary or a deleted file one side's version is left there without markers), and sets `resolve` to
+  `false` in a queued reply whose fix it took off.
+  Its checks say each failure in words (`STOP: …`), and the test runs them as the agent does, in one
+  call without `-e`: a `test` in the middle of a block that fails is one nobody sees. `git log -g`
+  leaves out what a ref was before its oldest reflog entry, which is what a clone brought (a clone
+  writes none), so the prompt adds it (`origin/<branch>@{<number of entries>}`).
+  That person's credential stays out of the sandbox, where agents go on after `[R]`: the prompt and
+  `docs/workflows.md` have the commits taken out as a git bundle and pushed from a checkout of the
+  person's own, with a lease that names the commit (`--force-if-includes` reads the reflog of the
+  checkout it runs in, which there has nothing of the rebase); the test runs the documentation's commands.
+  The dry run in the sandbox before it has `--force-if-includes` beside `--force-with-lease`: the
+  status checks fetch the branch, and a bare lease then passes over a commit pushed meanwhile.
+  Neither option stops a push that brings back what a person took off GitHub's branch, so that
+  person is told which commits it had, and `docs/workflows.md` has the prompt's lookup for `[R]`,
+  the value before the oldest entry included, which the test runs too.
+  Both prompts find the listing by its first words, and it shows no thread, gated or not. A merge is
+  listed where a workflow file in it is as none of its parents has it, whatever a later merge took.
 - `tests/test-review-wrappers.sh` must pass after any change to `fidfab-codex-acp`,
   `fidfab-coderabbit`, `fidfab-walls`, `preflight.fabro` or the credential step of `fidfab-bootstrap`.
 - `tests/test-fork-state.sh` must pass after any change to `fidfab-state`, to a helper that
@@ -402,6 +462,9 @@ a Docker sandbox image and tests. Keep the following in mind.
   `max_visits` by Fabro's documentation; a loop that must end gracefully counts its passes
   itself (`fidfab-review-loop`, in `.fidfab/`, which a fork gets back).
 - `{{ secrets.* }}` is only valid inside `[run.environment.env]`; `{{ env.* }}` is not supported.
+- `--auto-approve` takes a gate's first labeled edge in the order the graph declares them, a
+  `freeform` one before it passed over (probe runs on 2026-12-28, Fabro 0.451): a re-check
+  declared first, with no wait on its way back, goes round until `max_visits` fails the run.
 - Human gate free text appears to downstream nodes as `human.gate.text`.
   A script node can capture it with `stdin_source="human.gate.text"`.
 - `-I key=false` arrives as a boolean, not the string `"false"` the `[run.inputs]` default may
@@ -429,9 +492,10 @@ a Docker sandbox image and tests. Keep the following in mind.
 - A run cannot push a commit that changes a file under `.github/workflows/`: GitHub rejects it
   from a token without the Workflows permission, which a run's token lacks unless Fabro
   passes on a classic token created with the `workflow` scope (`docs/github-token.md`; pull
-  request #15), and Fabro pushes with every checkpoint. Leave those files alone in a run. A
-  new test runs from a script CI already calls
-  (`tests/validate-workflows.sh`), and a change to a workflow file itself is handed over as a
+  request #15), and Fabro pushes with every checkpoint. Leave those files alone in a run (the
+  steward stops at a gate for a changed one while GitHub lacks the commit, `fidfab-pr-unpushable`;
+  a run whose pull request cannot be opened for it ends before that gate). A new test runs from a script
+  CI already calls (`tests/validate-workflows.sh`), and a change to a workflow file itself is handed over as a
   patch in the plan directory, for a person whose credential has the `workflow` scope to apply
   (`docs/plans/2026-12-07-fabro-ci-version/workflows.patch`). The Actions `GITHUB_TOKEN` cannot
   push a workflow file either, which is why CI's Fabro pin is a file of its own, and CI on a
