@@ -430,14 +430,21 @@ prompts/partials/nested.md
 # names. Every agent of the steward reads the thread listing (.fidfab/reviews/pr-status.md), so
 # each of them includes partials/steward-replies.md. Only pr-steward.md carries the paragraph
 # itself, in its branch without the gate, which is held to the partial's words above; another
-# prompt could keep the paragraph's first words and lose the rest. A prompt the graph names
-# that is not there fails below as not found.
+# prompt could keep the paragraph's first words and lose the rest. And only pr-steward-takeoff.md
+# needs none of it: that stage answers no thread, which its prompt says, and the listing it reads
+# shows none (tests/test-pr-steward.sh). A prompt the graph names that is not there fails below as
+# not found.
 steward_prompts=()
 while IFS= read -r p; do steward_prompts+=("components/prompts/$p"); done \
   < <(grep -oE 'prompt="@prompts/[^"]+"' components/pr-steward.fabro | sed -E 's|^prompt="@prompts/(.*)"$|\1|')
 ((${#steward_prompts[@]})) || fail "components/pr-steward.fabro: names no prompt; the steward's prompts are read from it"
 for f in "${steward_prompts[@]}"; do
   [[ -f "$f" && "$f" != components/prompts/pr-steward.md ]] || continue
+  if [[ "$f" == components/prompts/pr-steward-takeoff.md ]]; then
+    [[ "$(tr -s ' \n' '  ' < "$f")" == *"do not read, reply to or resolve a thread"* ]] \
+      || fail "$f: does not say \"do not read, reply to or resolve a thread\", so it has to include partials/steward-replies.md like the steward's other prompts"
+    continue
+  fi
   with_includes "$f" | grep -xF -- components/prompts/partials/steward-replies.md >/dev/null \
     || fail "$f: a prompt of the steward's graph that does not include partials/steward-replies.md, where the records of the run's reviews are (only pr-steward.md says that paragraph itself)"
 done
@@ -472,6 +479,20 @@ for brings_in in 'git rebase' 'git merge' 'git pull'; do
     || fail "components/prompts/pr-steward.md: the merge-conflict step names \`$brings_in\` before it checks the base branch for .fidfab/"
   [[ "$ci" != *"$brings_in"* ]] \
     || fail "components/prompts/pr-steward.md: the CI step names \`$brings_in\`; it brings the base branch in as the merge-conflict step does, after its check"
+done
+# The stage that takes a refused workflow file off the branch puts the run's commits on top of what
+# GitHub's branch has by then, which a person may have pushed to: the same overwriting, so the same
+# two checks, of the pull request's branch, before anything there moves the checkout.
+takeoff="$(tr -s ' \n' '  ' < components/prompts/pr-steward-takeoff.md)"
+branch_fetch='git fetch --prune origin "+refs/heads/$branch:refs/remotes/origin/$branch"'
+branch_check='git ls-tree -r --name-only "origin/$branch" -- .fidfab'
+branch_replay='git log --full-history -m --format= --name-only --ignore-submodules=none "origin/$branch..HEAD" -- .fidfab'
+# (tests/test-pr-steward.sh runs the commands, the check for a rebase after these two included.)
+[[ "$takeoff" == *"$branch_fetch"*"$branch_check"*"$branch_replay"*"lists a file, or any of these commands fails, stop here"*"gh pr comment"*"Rewrite only commits GitHub does not have"*"without fetching again"* ]] \
+  || fail "components/prompts/pr-steward-takeoff.md: does not check the pull request's branch for .fidfab/ and the commits it would put on top before it rewrites them (\`$branch_fetch\`, \`$branch_check\` and \`$branch_replay\`, then \"stop here\" when one lists a file or fails and \`gh pr comment\` to tell a person, then the rewrite \"without fetching again\")"
+for moves in 'git rebase' 'git merge' 'git pull' 'git reset' 'git checkout' 'git switch' 'git cherry-pick'; do
+  [[ "${takeoff%%"$branch_replay"*}" != *"$moves"* ]] \
+    || fail "components/prompts/pr-steward-takeoff.md: names \`$moves\` before it checks for .fidfab/"
 done
 # Only the two texts that name the records have the paragraph that does; elsewhere one that
 # begins the same way names nothing the steward may write. A file the list names, or a prompt

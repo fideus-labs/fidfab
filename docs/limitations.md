@@ -106,6 +106,22 @@
   protection does not scan, from the end of the stage that drafted them, approved or not, until
   the notes are deleted
   ([Review comments are untrusted](workflows.md#review-comments-are-untrusted)).
+- The gate for a workflow file GitHub refuses has not run against GitHub, and in Fabro only
+  auto-approved, with stand-ins for the helpers (0.451, 2026-12-28): the check is tested against a
+  local repository whose receive hook refuses such a push, and what the agent does when you have it
+  take the change off the branch is a prompt no run has followed yet. Nor has it been tried whether
+  GitHub takes the history rewrite of a branch with such a change, once a person has pushed that,
+  from the run's token. The check is the steward's: a run whose pull request could not be opened for
+  such a file ends without one, as for any other reason
+  ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
+- The text of a workflow change GitHub refuses is on origin all the same, in the run's git notes: the
+  gate's listing quotes it, up to 20000 characters. Anyone who can read the repository can read it
+  there, whatever is chosen at the gate, until the notes are deleted
+  ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
+- The stage that takes a workflow change off the branch can push back a commit a person took off
+  GitHub's branch, where the sandbox never fetched the branch while it had that commit: Fabro's
+  pushes leave no record in the sandbox. Whoever rewrote the branch compares the commits first
+  ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
 - A round for approved reviewers (`steward_auto`) has not run in Fabro or against GitHub.
   `fidfab-pr-status` is tested against a stubbed `gh`, and the graph with `fabro validate`; that
   GitHub's API names an App's comments by a `Bot` with a login without `[bot]`, and gives a

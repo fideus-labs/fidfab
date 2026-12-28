@@ -68,7 +68,9 @@
 The steward gates are on by default and only appear when a PR has review threads awaiting a
 reply; `-I steward_gate=false` turns them off for private repositories, and
 `-I steward_auto=app/coderabbitai` for the threads of the reviewers it names
-([what that trusts](docs/workflows.md#approved-reviewers)).
+([what that trusts](docs/workflows.md#approved-reviewers)). One more gate appears with either
+setting, when the branch holds a workflow file GitHub refuses from the run's token
+([Workflow files GitHub refuses](docs/workflows.md#workflow-files-github-refuses)).
 
 <p align="center">
   <img src="docs/graphs/medium.svg" alt="fidfab medium workflow graph" width="320">
@@ -96,7 +98,7 @@ Each stage is a Fabro subgraph in `components/` that can be imported into your o
 | `personal-data-audit.fabro` | Codex decides whether the changes touch potentially personal data; if so runs the [Cloudflare security-audit skill](https://github.com/cloudflare/security-audit-skill) and opus addresses the findings |
 | `commit-and-pr.fabro` | Descriptive commit, `gh pr create --fill`, the review records published as a [pull request artifact](docs/workflows.md#the-review-records), then title and body rewritten from the diff |
 | `pr-summary.fabro` | The [change summary](docs/pr-summary.md) of the pull request: a script collects the facts of the diff, the checks and the run's records, opus explains them as JSON tied to those facts, a script checks that against its schema and the facts (twice refused, the facts alone are used), renders HTML and Markdown and publishes the artifact `change-summary` and a section of the description. Imported twice: once the pull request exists, and after the history rewrite. Never fails the run; `-I pr_summary=false` turns it off |
-| `pr-steward.fabro` | Labels the pull request `steward-in-progress`, then an hourly loop: review threads (human-screened, replies approved before they are posted, and the commits the steward holds back before they are pushed; a stage that fails before its hold pushes them all the same, see [what the hold does not do](docs/workflows.md#review-comments-are-untrusted); unless `steward_gate=false`, or for threads that are wholly those of reviewers named in `steward_auto`), conflicts, CI; exits when all clear |
+| `pr-steward.fabro` | Labels the pull request `steward-in-progress`, then an hourly loop: review threads (human-screened, replies approved before they are posted, and the commits the steward holds back before they are pushed; a stage that fails before its hold pushes them all the same, see [what the hold does not do](docs/workflows.md#review-comments-are-untrusted); unless `steward_gate=false`, or for threads that are wholly those of reviewers named in `steward_auto`), conflicts, CI; stops at a gate when the branch holds a workflow file GitHub refuses ([Workflow files GitHub refuses](docs/workflows.md#workflow-files-github-refuses)); exits when all clear |
 | `logical-commits.fabro` | After the steward, if it ended green and quiet: opus rewrites the branch into logically related commits with meaningful messages, leaving the code unchanged, and force-pushes the pull request branch. Rewritten or not, the `steward-in-progress` label then comes off |
 | `plan-with-files.fabro` | planning-with-files draft, human approve/revise loop |
 
