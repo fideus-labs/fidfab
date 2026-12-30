@@ -599,18 +599,23 @@ commits and what they change there:
   GitHub does not have and pushes the rest. Where the comment fails, or the patch holds a secret or
   personal data, which the agent is told not to post, the branch stays as it is
   and the gate comes back. It is a stage of its own that only this choice starts;
-  the steward leaves such a branch alone. A reply not posted yet whose fix was such a change then
+  the steward leaves such a branch alone. The push goes through only while GitHub's branch is at the
+  commit the stage checked (`--force-with-lease=<branch>:<commit>`, and only with that commit below
+  the new ones, so it replaces nothing), and the sandbox's branch changes only after it. If you move
+  the branch meanwhile, back to an earlier commit or on, it stays as you left it and the gate comes
+  back. A reply not posted yet whose fix was such a change then
   says that it is left to a person, and leaves its thread open. Those replies change right before
-  the branch does: a stage cut short between the two leaves the refused commits on the branch, and
-  the gate comes back before any reply is posted.
+  the sandbox's branch does: a stage cut short before that leaves the refused commits on the branch,
+  the gate comes back before any reply is posted, and the status check puts back the replies as they
+  were.
   In three cases it changes nothing, says so in a comment on the pull request, and the gate comes
   back: where GitHub's branch, or a commit it would put on top, has files in `.fidfab/`, which
   would replace the run's own records; where the steward rebased the branch and GitHub refused
   that push, as it does when the branch and the base both changed a workflow file, which only [R]
   or [E] gets past, also where GitHub's branch was taken back to a commit of the base since; and
   where you rewrote the branch on GitHub (dropped a commit, "Update with rebase"), since the run
-  still has what you took off and would push it back, also under the new hash a rebase of the
-  steward's gave it (told by author, author date and subject). For that one, run
+  still has what you took off and would push it back, also under the new hash or subject a rebase or
+  an amend of the steward's gave it (told by author and author date). For that one, run
   `git rebase --onto origin/<branch> <the first commit listed>` in the sandbox, with the commits
   the comment lists, and re-check. They are listed newest first, so this leaves out the newest and
   all below it. Not where `git log --merges <the first commit listed>..HEAD`
@@ -619,7 +624,8 @@ commits and what they change there:
   `git log origin/<branch>..<the first commit listed>` prints a commit the comment does not list,
   which the rebase would drop as well, nor where the comment names an altered copy: a commit you
   took off that is not what a rebase makes of the one GitHub had, by a conflict resolved in it or by
-  a change made in the sandbox and nowhere else. The comment has the commands that show the
+  a change made in the sandbox and nowhere else (another commit made in the same second as one you took
+  off is listed too, and looks like that). The comment has the commands that show the
   difference, and what of it is to stay is for you to say. In these cases, note the commit HEAD is
   at, start from `origin/<branch>` (`git reset --hard`), cherry-pick the commits the comment names
   to keep, in its order, make the changes of each merge (`git show --remerge-diff <merge>`) again by
@@ -630,6 +636,11 @@ commits and what they change there:
   Nor does it change anything where a branch on GitHub, the pull request's or another, has one of
   the listed commits by then, pushed while the gate was open: it posts no patch, and the gate comes
   back for what GitHub still lacks.
+  A commit GitHub's branch still has, reworded in the sandbox since, is not pushed a second time, also
+  where you reverted it there. If the sandbox's copy (told by author and author date) changes something
+  else than GitHub's, workflow files aside, the stage changes nothing either, and its comment names
+  both commits and the commands that compare them. Take the copy off the sandbox's branch
+  (`git rebase -i`), commit what is to stay of it as a new commit, and re-check.
   It also changes nothing where one of its checks fails: GitHub's branch cannot be fetched, or the
   sandbox has no record (reflog) of what that branch had, so nobody can tell whether you took
   something off it. The comment names the error, and [R] or [E] gets past.
@@ -637,9 +648,11 @@ commits and what they change there:
   before the sandbox next fetched the branch. Fabro's pushes leave no record there, so the commit
   counts as one GitHub never had, and [T] pushes it back. Each status check fetches, so this
   concerns mostly what you took off before the steward began, or while it waited an hour after a
-  failure. If you rewrote the branch, compare `git log origin/<branch>..HEAD` in the sandbox with
-  the forced pushes in the pull request's timeline before you choose [T], and take such a commit off
-  the sandbox's branch first (`git rebase -i`).
+  failure. Nor can it see what you took off in a commit that got a new author date in the sandbox
+  (`git commit --amend --reset-author` or `--date`) or was folded into another one there. If you
+  rewrote the branch, compare `git log origin/<branch>..HEAD` in the sandbox with the forced pushes
+  in the pull request's timeline before you choose [T], and take such a commit off the sandbox's
+  branch first (`git rebase -i`).
 - **[E] End the steward**: the pull request stays as GitHub has it and the history is not
   rewritten. The commits the run made since are in its sandbox alone. A run with `--auto-approve`
   takes this one, the gate's first choice.

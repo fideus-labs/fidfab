@@ -269,24 +269,43 @@ a Docker sandbox image and tests. Keep the following in mind.
   GitHub refuses on the branch, not drop it. The listing is no approval: a status check that fails after it wrote
   one starts the steward (the `outcome=failed` edge), so `pr-steward.md` has it leave such a branch
   as it is, and only the gate's `[T]` leads to `takeoff`, the stage that takes the change off. It
-  posts the patch before it rewrites a commit, and moves the branch once, to the complete
-  rewrite, in one command with the queued replies that go with it, the replies first: a stage that
-  fails is pushed with its checkpoint all the same, and the next round posts the replies it finds,
-  unless the refused commits are still on the branch, which stops at the gate. It leaves a
+  posts the patch before it rewrites a commit, and pushes the complete rewrite before it moves the
+  branch to it, with a lease on the commit its checks saw (`.fidfab/reviews/takeoff-tip`; any later
+  fetch moves `origin/<branch>`) and only on top of that commit, since a lease alone also replaces:
+  a person may take a commit off GitHub's branch after the checks, and a plain push of the rewrite,
+  the stage's or that of the checkpoint after it, is a fast-forward that brings it back. A rewrite
+  GitHub did not take therefore never gets on the branch, whose refused commits keep the checkpoint's
+  push out. The same command then moves the branch once, with the queued replies that go with it, the
+  replies first: a stage that fails is pushed with its checkpoint all the same, and the next round
+  posts the replies it finds,
+  unless the refused commits are still on the branch, which stops at the gate. The earlier replies
+  stay beside them as `steward-replies.json.before-<HEAD>` until the branch has moved:
+  `fidfab-pr-status`, where every way out of the stage leads, puts such a copy back while HEAD has
+  that commit (the rewrite's hash would not tell: HEAD has it from the start where the refused
+  commit is the newest). The rewrite keeps each commit's message, author and author date: chosen
+  again after such a cut, the stage has the commits under their old hashes alone, and knows by author
+  and author date what a person has since taken off GitHub's branch, or reverted there. A commit that
+  GitHub's branch and HEAD have in two forms by these two is left out only where the changes are the
+  same but for workflow files (`git merge-tree` again), whatever the subjects say: an amend here can
+  reword it, and a copy with GitHub's subject can hold a change that is nowhere else. Where they differ,
+  a person decides, before the patch is posted. It leaves a
   branch that was rebased since GitHub got it to a person (HEAD then lacks a commit that
   `origin/<branch>` has or, by its reflog, had, and has commits of the base that one lacks among
   its first parents; a person's push to the branch alone does not stop it, nor does a rebase whose
   forced push went through, also where the base was merged in since, which the first parents pass
   by; its tip alone does not tell, since GitHub's branch taken back to the base is in the
   rebased HEAD), and one a person rewrote on GitHub (HEAD has commits that the reflog of
-  `origin/<branch>` has and its tip has not, told by author, author date and subject, since a rebase
-  here gives them new hashes: where the person built on the commit of the base it went onto, HEAD has
+  `origin/<branch>` has and its tip has not, told by author and author date, since a rebase
+  here gives them new hashes and an amend may give them another subject (not one that took a new
+  author date or was folded into another commit, which `docs/workflows.md` says): where the person
+  built on the commit of the base it went onto, HEAD has
   no commit of the base that GitHub's branch lacks; `merge-base --fork-point` names none where the
   person built on a checkpoint nobody fetched here; the rebase it tells that person to make is only
   for a branch without a merge after the first lost commit, without a commit below that one that is
   not lost, and without a copy whose change is not the one GitHub had, since an amend keeps those
-  three as well: a resolved conflict looks the same, so the person decides. The copy is compared
-  with the tree a rebase makes of GitHub's commit in its place, `git merge-tree`: `git range-diff`
+  two as well: a resolved conflict looks the same, so the person decides. The copy is compared
+  with the tree a rebase makes of GitHub's commit in its place, `git merge-tree`, and with each of
+  several that GitHub had of that author and second: `git range-diff`
   prints `=` for two versions of a binary file, a new file's mode and the same edit in another
   place, and blob IDs differ where the base changed the file as well; a conflict, which the exit
   status of `git merge-tree` tells, makes it an altered copy whatever the trees say, since of a

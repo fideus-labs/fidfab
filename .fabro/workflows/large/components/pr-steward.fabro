@@ -83,9 +83,9 @@
 // steward, and that listing is no approval, so the steward's prompt has it leave such a branch
 // alone. A branch rebased since GitHub got it takeoff leaves to a person as well: only a forced
 // push replaces what GitHub has. It leaves one a person rewrote on GitHub to them too: a push from
-// here would bring back what they took off, also where a rebase here gave it a new hash. A pull
-// request that would be done stops at this gate as well when origin cannot be fetched, since no
-// later check would ask again. An end at the gate leaves the history as it is (context.pr_status is
+// here would bring back what they took off, also where a rebase or an amend here gave it a new
+// hash. A pull request that would be done stops at this gate as well when origin cannot be fetched,
+// since no later check would ask again. An end at the gate leaves the history as it is (context.pr_status is
 // not done). A CI fix that needs such a file stops here too: the prompt has the steward leave its
 // commit on the branch rather than drop it, which would only leave the check failing for the next
 // round.

@@ -39,6 +39,16 @@ fidfab-state stage || true   # a fork starts without .fidfab/, and its stages ru
 lib="$(dirname "$(readlink -f "$0")")/../lib/fidfab"
 out=.fidfab/reviews
 mkdir -p "$out"
+# The stage that takes a workflow change off the branch corrects the queued replies right before it
+# moves the branch to its rewrite, and keeps the earlier ones, under the hash of the commit the branch
+# is at, until it has moved (prompts/pr-steward-takeoff.md). A copy still here is of a stage cut
+# short, all of whose ways out lead to this check: while the branch has that commit, they go with it.
+for before in "$out"/steward-replies.json.before-*; do
+  [[ -e "$before" ]] || continue
+  # Still the same file where the stage got no further than the link: mv refuses that.
+  if [[ ! "$before" -ef "$out/steward-replies.json" ]] && git merge-base --is-ancestor "${before##*-}" HEAD 2>/dev/null
+  then mv "$before" "$out/steward-replies.json"; else rm "$before"; fi
+done
 gated=true
 [[ "${FIDFAB_STEWARD_GATE:-true}" == false ]] && gated=false
 # Ungated, replies fidfab-pr-reply has not posted yet (a failure it left for the steward to run
