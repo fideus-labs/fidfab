@@ -653,6 +653,10 @@ commits and what they change there:
   rewrote the branch, compare `git log origin/<branch>..HEAD` in the sandbox with the forced pushes
   in the pull request's timeline before you choose [T], and take such a commit off the sandbox's
   branch first (`git rebase -i`).
+  Nor can it see that an amend in the sandbox took everything but workflow files out of a commit
+  GitHub's branch has. What the amend took out is still on that branch, and [T] brings it back to the
+  sandbox's: to be rid of it, take it out in a new commit. The history still has it then, so for a
+  secret or personal data also rewrite GitHub's branch, and revoke the secret.
 - **[E] End the steward**: the pull request stays as GitHub has it and the history is not
   rewritten. The commits the run made since are in its sandbox alone. A run with `--auto-approve`
   takes this one, the gate's first choice.

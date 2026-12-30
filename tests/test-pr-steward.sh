@@ -2121,12 +2121,12 @@ check "... and gets there"                          quiet put
 # What a person did on GitHub's branch since the cut stays done. HEAD has the fix under its old hash
 # alone, so the rewrite keeps what tells it, by the prompt's commands: the author's date. Taken off
 # there, the first checks list it. Reverted there, GitHub has it, so they do not, and it has something
-# to add again: the prompt's listing shows it on both sides, by the date and the author, since an amend
+# to add again: the prompt's two listings both show it, by the date and the author, since an amend
 # here can give it another subject. That one can change it as well, whatever the subject, so the two are
 # compared: what only the sandbox has is not to be left out unseen.
 pick="$(sed -n 's/^.*`\(git cherry-pick -n\) <commit>`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
 as_it_was="$(sed -n 's/^.*`\(git commit -C\) <commit>`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
-both="$(sed -n 's/^.*`\(git log [^`]*--left-right [^`]*\)`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
+both="$(sed -n "s/^.*\`\(git log [^\`]*--format='[<>] [^\`]*\)\`.*/\1/p" "$prompts/pr-steward-takeoff.md")"
 outside="$(sed -n "s/^.*\`\(-- ':[^\`]*\)\`.*/\1/p" "$prompts/pr-steward-takeoff.md")"
 # Each commit of HEAD listed with the date and author of one of GitHub's, and that one.
 forms() { branch=feature bash -c "$both" | awk '{ key = $3 " " $4 } $1 == "<" { there[key] = there[key] " " $2 }
@@ -2156,6 +2156,32 @@ check "... its own change being shown, for a person to decide" grep -q '^+++ b/s
 git reset -q --hard "$ahead" && echo 'on: merge_group' > .github/workflows/ci.yml
 GIT_AUTHOR_DATE="$(command git log -1 --format=@%at "$old") +0000" command git commit -q -am 'The workflow alone'
 check "... nor is one of that second compared that changes workflow files alone" test -z "$(forms)"
+# By a path, git log follows a merge to the parent it equals there alone, and passes over the other's
+# commits: without --full-history, one that a merge here took nothing from would not be compared.
+git reset -q --hard "$ahead" && git commit -q --allow-empty -m 'In the run'
+git merge -q -s ours -m 'Merge, taking nothing' "$old"
+check "... while one behind a merge that took nothing from it is" on_both "$old"
+# GitHub can have such a commit itself, pushed with a credential that may. An amend here that added
+# another change to it is compared with it all the same: only this side's commits are listed by the path.
+workflow_there() {
+  begin; git reset -q --hard "$ahead" && echo 'on: merge_group' > .github/workflows/ci.yml
+  [[ $# = 0 ]] || echo 1 > "$1"
+  git add . && git commit -q -m 'The workflow, by a person'; theirs="$(git rev-parse --short HEAD)"
+  chmod -x "$tmp/github.git/hooks/pre-receive"
+  git push -q "$tmp/github.git" HEAD:refs/heads/feature 2>/dev/null
+  chmod +x "$tmp/github.git/hooks/pre-receive"
+}
+workflow_there; echo 'on: push' > .github/workflows/ci.yml && git commit -q -a --amend --no-edit
+check "a workflow change GitHub has, amended here"  goes_on
+check "... in workflow files alone, has nothing to compare" test "$(there)$(forms)" = "$(git rev-parse "$theirs")"
+echo 1 > src/more && git add . && git commit -q --amend --no-edit
+check "... but with another change added is shown with GitHub's" test "$(said)$(forms)" = "$(git rev-parse --short HEAD) $theirs"
+check "... that change alone being shown, for a person to decide" test "$(differs | grep '^+++ ')" = '+++ b/src/more'
+# The reverse is a limit the documentation names: without the path, the commit above that changes
+# workflow files alone would be compared as well.
+workflow_there src/more; git rm -q src/more && git commit -q --amend --no-edit
+check "one an amend here left with workflow files alone is not shown" test "$(there)$(said)$(forms)" = "$(git rev-parse "$theirs")"
+check "... which the documentation says"            grep -qF 'Nor can it see that an amend in the sandbox took everything but workflow files out of a commit' <(tr -s '[:space:]' ' ' < "$root/docs/workflows.md")
 begin
 check "a complete one is put in place"              quiet put
 check "... with its replies, in the same command"   test "$(cat "$q")$(git rev-parse feature)$(fidfab-pr-unpushable)" = "$queue_new$rewrite" -a "$(ls "$q"*)" = "$q"
