@@ -131,15 +131,16 @@ Cloudflare security-audit skills for both agents, and the
 [ponytail](https://github.com/DietrichGebert/ponytail) plugin for Claude Code. The `gh` and
 `docker` CLIs are present for the PR stages.
 
-Of these the image pins the Ubuntu release, Node's major version, the commit of each skill
-and of the ponytail plugin, and the release of the skills CLI that installs the skills (1.10.1).
-Everything else is the latest when its layer is built: the apt packages, pixi, uv, the stable
+Of these the image pins the Ubuntu release, Node's major version, the pixi release
+(`PIXI_VERSION` in the Dockerfile), the commit of each skill and of the ponytail plugin, and
+the release of the skills CLI that installs the skills (1.10.1).
+Everything else is the latest when its layer is built: the apt packages, uv, the stable
 Rust toolchain and the cargo tools, Vite+, npm, the agents and their ACP adapters, the
 CodeRabbit CLI, Serena and cocoindex-code. Of those,
 `build.sh` passes on a version for the Rust toolchain, the agents, the adapters and the skills
 CLI (`RUST_TOOLCHAIN`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `CLAUDE_AGENT_ACP_VERSION`,
-`CODEX_ACP_VERSION`, `SKILLS_CLI_VERSION`), and another Ubuntu release or Node major with
-`UBUNTU_VERSION` and `NODE_MAJOR`; the rest have no override.
+`CODEX_ACP_VERSION`, `SKILLS_CLI_VERSION`), and another Ubuntu, Node major or pixi release with
+`UBUNTU_VERSION`, `NODE_MAJOR` and `PIXI_VERSION`; the rest have no override.
 
 A skill is more than Markdown. planning-with-files registers hooks, in its `SKILL.md`, that
 run its `scripts/skill-hook.sh` in a session that has loaded the skill, and security-audit
