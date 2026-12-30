@@ -89,7 +89,9 @@ RUN mkdir -p ${FIDFAB_HOME} ${FIDFAB_CACHE} ${FIDFAB_REPO}
 # ---------------------------------------------------------------------------
 ENV PIXI_HOME=/opt/pixi \
     PIXI_CACHE_DIR=/opt/fidfab/cache/pixi
-RUN curl -fsSL https://pixi.sh/install.sh | PIXI_HOME=${PIXI_HOME} PIXI_NO_PATH_UPDATE=1 bash
+# Pinned so that a bump reruns this layer, which Docker's cache otherwise keeps at an old release.
+ARG PIXI_VERSION=0.87.0
+RUN curl -fsSL https://pixi.sh/install.sh | PIXI_VERSION=${PIXI_VERSION} PIXI_HOME=${PIXI_HOME} PIXI_NO_PATH_UPDATE=1 bash
 ENV PATH="${PIXI_HOME}/bin:${PATH}"
 # Keep pixi environments outside the project tree so a fresh clone can reuse them.
 RUN pixi config set --global detached-environments ${FIDFAB_CACHE}/pixi-envs
