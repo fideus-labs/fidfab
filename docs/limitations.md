@@ -120,9 +120,11 @@
   ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
 - The stage that takes a workflow change off the branch can push back a commit a person took off
   GitHub's branch, where the sandbox never fetched the branch while it had that commit (Fabro's
-  pushes leave no record in the sandbox), or where the commit got a new author date there or was
-  folded into another one: it is known by its author and that date. Whoever rewrote the branch
-  compares the commits first
+  pushes leave no record in the sandbox), or where the commit got a new author date in the sandbox
+  (`git commit --amend --reset-author` or `--date`) or was folded into another one there: it is
+  known by its author and that date. If you rewrote the branch, compare
+  `git log origin/<branch>..HEAD` in the sandbox with the forced pushes in the pull request's
+  timeline before you choose [T]
   ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
 - A round for approved reviewers (`steward_auto`) has not run in Fabro or against GitHub.
   `fidfab-pr-status` is tested against a stubbed `gh`, and the graph with `fabro validate`; that
