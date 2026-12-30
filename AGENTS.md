@@ -288,7 +288,12 @@ a Docker sandbox image and tests. Keep the following in mind.
   GitHub's branch and HEAD have in two forms by these two is left out only where the changes are the
   same but for workflow files (`git merge-tree` again), whatever the subjects say: an amend here can
   reword it, and a copy with GitHub's subject can hold a change that is nowhere else. Where they differ,
-  a person decides, before the patch is posted. It leaves a
+  a person decides, before the patch is posted. Only HEAD's side is listed by a path that leaves out
+  commits of workflow files alone: GitHub can have such a commit, and an amend here may have added
+  another change to it, while such a commit of HEAD's would be compared with any other of its second.
+  So a commit an amend here took everything but workflow files out of goes unseen, which
+  `docs/workflows.md` says.
+  It leaves a
   branch that was rebased since GitHub got it to a person (HEAD then lacks a commit that
   `origin/<branch>` has or, by its reflog, had, and has commits of the base that one lacks among
   its first parents; a person's push to the branch alone does not stop it, nor does a rebase whose
