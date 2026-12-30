@@ -1744,6 +1744,10 @@ git push -q origin HEAD:ours 2>/dev/null && git fetch -q origin && git merge -q 
 check "a merge without a conflict is listed"        test "$(state)" = unpushable -a "$(fidfab-pr-unpushable)" = "$(git rev-parse HEAD)"
 check "... with its change of either side"          test "$(grep -c -e '# line 2, the base$' -e '# line 18, ours$' "$u")" = 2
 git push -q origin :other :ours
+# Each commit below gets a second of its own, as most of a run's have: those checks know a commit by
+# its author and the author's date, and this test makes several in one second. (An amend, a rebase
+# and a cherry-pick keep the date all the same.)
+git() { echo >> "$tmp/seconds"; GIT_AUTHOR_DATE="@$((1600000000 + $(wc -l < "$tmp/seconds"))) +0000" command git "$@"; }
 # The checks the stage that takes a change off makes first, as its prompt has them. On top of what
 # GitHub has, a person's push to the branch included, it goes on. After a rebase GitHub refused, the
 # commits GitHub has are in HEAD in another form, and only a forced push replaces them: it stops.
@@ -1938,6 +1942,41 @@ check "... by the commits GitHub has no longer"     test "$(said)" = "$left Left
 quiet $onto"feature" "$left"
 check "... who puts the others on top as told"      test ! -e src/taken -a "$(fidfab-pr-unpushable)" = "$(git rev-parse HEAD)" -a "$(git rev-list --count origin/feature..HEAD)" = 1
 check "... after which the change can be taken off" goes_on
+# Reworded here, such a commit has another subject as well, and is theirs to leave out all the same.
+kept="$(git rev-parse HEAD)"
+git checkout -q -b reworded origin/main && echo 1 > src/reworded && git add . && git commit -q -m 'Taken off, then reworded'
+had="$(git rev-parse --short HEAD)"; git push -q origin reworded
+git push -q --force "$tmp/github.git" origin/main:refs/heads/reworded
+git commit -q --amend -m 'Another subject'; lost="$(git rev-parse --short HEAD)"
+echo 'on: workflow_call' > .github/workflows/ci.yml && git commit -q -am 'A workflow change'
+check "a commit taken off on GitHub and reworded here is listed" test "$(said)" = "$lost Another subject (GitHub had $had)"
+check "... as a true copy, its change being GitHub's" true_copy "$lost"
+quiet git rebase --onto origin/reworded "$lost"
+check "... which stays off as the person is told"   test ! -e src/reworded -a "$(git log --format=%s origin/reworded..HEAD)" = 'A workflow change'
+check "... after which the change can be taken off" goes_on
+# Two commits of one second, as an agent's one command makes them, are each other's by that key. So a
+# copy is compared with every commit named: with the first alone, the newest, one of these is altered.
+git reset -q --hard origin/main
+for n in one two; do echo 1 > "src/$n" && git add . && GIT_AUTHOR_DATE='@1500000000 +0000' command git commit -q -m "$n"; done
+both="$(git log -2 --format=%h | paste -sd' ')"; git push -q --force origin reworded
+git push -q --force "$tmp/github.git" origin/main:refs/heads/reworded
+git reset -q --hard origin/main && git commit -q --allow-empty -m 'Never on GitHub' && git cherry-pick ${both#* } ${both% *} >/dev/null
+check "two commits of one second are listed with both GitHub had" test "$(said | sed 's/^[^ ]* //')" = "two (GitHub had $both)"$'\n'"one (GitHub had $both)"
+had="${both% *}"
+check "... the older one altered by the first named" not true_copy HEAD~1
+had="${both#* }"
+check "... and a true copy by the other"            true_copy HEAD~1
+check "... with which the prompt has it compared"   test "$(tr -s '[:space:]' ' ' < "$prompts/pr-steward-takeoff.md" | grep -c 'with what a rebase makes of each of those (`github`) in its place.*Unless this prints nothing for one of them, no error either, the commit is an altered copy')" = 1
+# The date alone is no key: a commit another author made in the same second is not the one taken off.
+git reset -q --hard origin/main
+GIT_AUTHOR_EMAIL=person@example.com GIT_AUTHOR_DATE='@1500000001 +0000' command git commit -q --allow-empty -m "A person's"
+git push -q --force origin reworded && git push -q --force "$tmp/github.git" origin/main:refs/heads/reworded
+theirs="$(git rev-parse HEAD)"; git reset -q --hard origin/main
+GIT_AUTHOR_DATE='@1500000001 +0000' command git commit -q --allow-empty -m 'Of the same second'
+check "one of the same second by another author is not listed" goes_on
+check "... though GitHub's branch had theirs"       test "$(git log -g --format=%H origin/reworded | grep -c "$theirs")" = 1
+git checkout -q feature && git branch -q -D reworded && git push -q origin :reworded
+check "... on the branch as it was"                 test "$(git rev-parse HEAD)" = "$kept"
 # Not past a merge: two lost lines are both in HEAD only by one, and the rebase leaves out the
 # line it is given alone, and what the merge changed itself.
 git branch -q kept && git reset -q --hard "$before"
@@ -1986,25 +2025,153 @@ check "a tab in a subject leaves the hash in its place" test "$(cd "$tmp/clone" 
 rm -rf "$tmp/clone"; git push -q "$tmp/github.git" :tabbed
 # The rewrite and the replies that go with it. Between a branch moved and its replies corrected, a
 # failed stage would leave the old ones for the next round, which resolves their threads for a fix
-# that is off the branch. So the prompt has one command put both in place, the replies first: cut
-# short between the two, the commit is still on the branch, and the gate comes back.
+# that is off the branch. So the prompt has one command push the rewrite and put both in place, the
+# replies first: cut short before the branch moves, the commit is still on it, and the gate comes back.
 q=.fidfab/reviews/steward-replies.json
-git reset -q --hard origin/feature && echo 'on: merge_group' > .github/workflows/ci.yml && echo d > src/a
+ahead="$(git rev-parse origin/feature)"
+git reset -q --hard "$ahead" && echo 'on: merge_group' > .github/workflows/ci.yml && echo d > src/a
 git commit -q -am 'Fix a and its workflow'; old="$(git rev-parse HEAD)"
-jq -n --arg b "Fixed in $old" '[{thread: "PRRT_1", body: $b, resolve: true}]' > "$q"
-jq -n '[{thread: "PRRT_1", body: "Left for a person to apply", resolve: false}]' > "$q.new"
-queue="$(cat "$q")" queue_new="$(cat "$q.new")"
-git worktree add -q --detach "$tmp/rewrite" origin/feature
+queue="$(jq -n --arg b "Fixed in $old" '[{thread: "PRRT_1", body: $b, resolve: true}]')"
+queue_new="$(jq -n '[{thread: "PRRT_1", body: "Left for a person to apply", resolve: false}]')"
+git worktree add -q --detach "$tmp/rewrite" "$ahead"
 rewrite="$(cd "$tmp/rewrite" && echo d > src/a && git commit -q -am 'Fix a' && git rev-parse HEAD)"
-check "a rewrite that cannot be put in place changes no reply" not quiet env rewrite=none bash -c "$(commands 3)"
-check "... nor the branch, for which the gate comes back" test "$(cat "$q")$(fidfab-pr-unpushable)" = "$queue$old"
+short="$(cd "$tmp/rewrite" && git checkout -q "$ahead~1" && git commit -q --allow-empty -m 'Lacks one' && git rev-parse HEAD)"
+git worktree remove "$tmp/rewrite"
+there() { git -C "$tmp/github.git" rev-parse feature; }
+# The stage's start: GitHub's branch as it was, the refused commit on ours, the replies of before and
+# the corrected ones, and the checks of step 1, which record the commit they saw there. GitHub
+# refuses a workflow file again from here on.
+begin() {
+  chmod -x "$tmp/github.git/hooks/pre-receive"
+  git push -q --force "$tmp/github.git" "$ahead:refs/heads/feature" 2>/dev/null; git reset -q --hard "$old"
+  chmod +x "$tmp/github.git/hooks/pre-receive"
+  printf '%s\n' "$queue" > "$q"; printf '%s\n' "$queue_new" > "$q.new"; said >/dev/null
+}
+put() { env rewrite="${1:-$rewrite}" bash -c "$(commands 3)"; }
+as_before() { [[ "$(cat "$q")" == "$queue" && "$(fidfab-pr-unpushable)" == "$old" && "$(git rev-parse feature)" == "$old" ]]; }
+begin
+check "a rewrite that cannot be put in place changes no reply" not quiet put none
+check "... nor the branch, for which the gate comes back" as_before
 mv "$q.new" "$q.away"
-check "nor is the branch moved without its replies" not quiet env rewrite="$rewrite" bash -c "$(commands 3)"
-check "... for which the gate comes back as well"   test "$(cat "$q")$(fidfab-pr-unpushable)" = "$queue$old"
+check "nor is the branch moved without its replies" not quiet put
+check "... for which the gate comes back as well"   as_before
+: > "$q.new"
+check "... nor with an empty file of them"          not quiet put
+check "... which replaces none"                     as_before
 mv "$q.away" "$q.new"
-check "a complete one is put in place"              quiet env rewrite="$rewrite" bash -c "$(commands 3)"
-check "... with its replies, in the same command"   test "$(cat "$q")$(git rev-parse feature)$(fidfab-pr-unpushable)" = "$queue_new$rewrite" -a ! -e "$q.new"
-rm "$q"; git worktree remove "$tmp/rewrite"
+check "a rewrite that lacks a commit GitHub has replaces nothing" not quiet put "$short"
+mv .fidfab/reviews/takeoff-tip "$tmp/tip"
+check "... nor is one pushed where nothing tells what was checked" not quiet put
+mv "$tmp/tip" .fidfab/reviews/takeoff-tip
+check "... and GitHub's branch is as it was"        test "$(there)" = "$ahead" -a "$(cat .fidfab/reviews/takeoff-tip)" = "$ahead"
+# A person moves GitHub's branch after those checks. Taken back, it would take a plain push of the
+# rewrite as a fast-forward: the stage's, and that of the checkpoint after it, were the rewrite on the
+# branch by then. The refused commit, still there, keeps GitHub from taking the checkpoint's.
+git push -q --force "$tmp/github.git" "$ahead~1:refs/heads/feature"
+check "a commit taken off GitHub's branch meanwhile" quiet git push --dry-run "$tmp/github.git" "$rewrite:refs/heads/feature"
+check "... which a plain push brings back, the stage's does not" not quiet put
+check "... nor does the checkpoint's after it"      not quiet git push origin feature
+check "... so it stays off"                         test "$(there)" = "$(git rev-parse "$ahead~1")"
+check "... for the gate, with the replies as they were" as_before
+# That look at the branch fetched it, so origin/feature is where the person moved it to by now.
+check "... also once a fetch here has seen it"      test "$(git rev-parse origin/feature)" = "$(git rev-parse "$ahead~1")"
+check "... since the lease is on the commit checked" not quiet put
+check "... and not on what the fetch found"         test "$(there)" = "$(git rev-parse "$ahead~1")"
+git commit -q --amend --no-edit -m 'Fix a and its workflow, reworded'
+check "... where the next checks leave the branch to the person" test "$(said | cut -d' ' -f1)" = "$(git rev-parse --short "$ahead")"
+begin
+on_top="$(git commit-tree -p "$ahead" -m "A person's" "$ahead^{tree}")"
+git push -q "$tmp/github.git" "$on_top:refs/heads/feature"
+check "one pushed there meanwhile is not pushed over" not quiet put
+check "... either"                                  test "$(there)" = "$on_top"
+check "... and the gate comes back for it too"      as_before
+# Cut short at any step, the stage leaves the next one replies that go with the branch: its last
+# command keeps the ones of before under the hash of the commit they go with until the branch has
+# moved off it, and the status check, which every way out of the stage leads to, puts them back or
+# takes them away by that. Not by the rewrite's hash: where the refused commit is the newest, the
+# rewrite is what lies below it, and on the branch from the start.
+below="$ahead" above="$rewrite"
+for cut in ln mv reset rm "reset below"; do
+  rewrite="$above"; [[ "$cut" != *below ]] || { rewrite="$below"; cut=reset; }
+  mkdir -p "$tmp/cut/$cut"; name="$cut"; [[ "$cut" != reset ]] || name=git
+  printf '#!/bin/sh\n[ %s != reset ] || [ "$1" = reset ] || exec "%s" "$@"\nexit 1\n' "$cut" "$(type -P "$name")" > "$tmp/cut/$cut/$name"
+  chmod +x "$tmp/cut/$cut/$name"
+  begin; quiet env PATH="$tmp/cut/$cut:$PATH" rewrite="$rewrite" bash -c "$(commands 3)" && missed=true || missed=false
+  check "cut short at $cut, the rewrite is on GitHub" test "$missed $(there)" = "false $rewrite"
+  at="$(state)"
+  if [[ "$cut" == rm ]]; then
+    check "... and here, with the replies that go with it" test "$at $(git rev-parse feature)$(cat "$q")" = "done $rewrite$queue_new"
+  else
+    check "... and not here, where the gate comes back" test "$at" = unpushable
+    check "... with the replies of before"          as_before
+  fi
+  check "... of which no copy is left to come back later" test -z "$(ls "$q".before-* 2>/dev/null)"
+done
+rewrite="$above"
+# The person chooses the stage again: GitHub has the rewrite by then, and the command goes through.
+begin; quiet env PATH="$tmp/cut/reset:$PATH" rewrite="$rewrite" bash -c "$(commands 3)" || true
+quiet state; printf '%s\n' "$queue_new" > "$q.new"
+check "the stage goes on where it was cut short"    goes_on
+# GitHub has the fix by then, so the second rewrite leaves its commit out: the new hashes show none
+# for a reply that names it, and GitHub never had the one it names. It is on GitHub's branch.
+check "... with no new hash for the fix GitHub has" test -z "$(git log --format=%H "origin/feature..$rewrite")$(git branch -r --contains "$old")"
+in_there="$(sed -n 's/^.*`\(git log "origin\/$branch"\)`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
+check "... but the one the prompt has it look up"   test "$(branch=feature bash -c "$in_there -1 --format=%H --grep='^Fix a\$'")" = "$rewrite"
+check "... and gets there"                          quiet put
+# What a person did on GitHub's branch since the cut stays done. HEAD has the fix under its old hash
+# alone, so the rewrite keeps what tells it, by the prompt's commands: the author's date. Taken off
+# there, the first checks list it. Reverted there, GitHub has it, so they do not, and it has something
+# to add again: the prompt's listing shows it on both sides, by the date and the author, since an amend
+# here can give it another subject. That one can change it as well, whatever the subject, so the two are
+# compared: what only the sandbox has is not to be left out unseen.
+pick="$(sed -n 's/^.*`\(git cherry-pick -n\) <commit>`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
+as_it_was="$(sed -n 's/^.*`\(git commit -C\) <commit>`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
+both="$(sed -n 's/^.*`\(git log [^`]*--left-right [^`]*\)`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
+outside="$(sed -n "s/^.*\`\(-- ':[^\`]*\)\`.*/\1/p" "$prompts/pr-steward-takeoff.md")"
+# Each commit of HEAD listed with the date and author of one of GitHub's, and that one.
+forms() { branch=feature bash -c "$both" | awk '{ key = $3 " " $4 } $1 == "<" { there[key] = there[key] " " $2 }
+  $1 == ">" { here[$2] = key } END { for (c in here) if (here[c] in there) print c there[here[c]] }'; }
+differs() { local pair; pair="$(forms)"; listed="${pair% *}" github="${pair#* }" bash -c "$(commands 2 | sed "\$s|\$| $outside|")" 2>&1; }
+begin; git worktree add -q --detach "$tmp/rewrite" "$ahead"
+kept="$(cd "$tmp/rewrite" && $pick "$old" && git checkout -q "$ahead" -- .github && $as_it_was "$old" >/dev/null 2>&1; git rev-parse HEAD)"
+git worktree remove --force "$tmp/rewrite"
+quiet env PATH="$tmp/cut/reset:$PATH" rewrite="$kept" bash -c "$(commands 3)" || true
+quiet state
+check "a rewrite keeps what tells a commit"         test "$kept" != "$ahead" -a "$(git log -1 --format='%at %ae %s' "$kept")" = "$(git log -1 --format='%at %ae %s' "$old")"
+git push -q --force "$tmp/github.git" "$ahead:refs/heads/feature"
+check "... so one taken off GitHub's branch after a cut is listed" test "$(said | cut -d' ' -f1)" = "$(git rev-parse --short "$old")"
+git push -q "$tmp/github.git" "$(git commit-tree -p "$kept" -m 'Take the fix back' "$ahead^{tree}"):refs/heads/feature"
+check "... and one reverted there is not"           goes_on
+on_both() { [[ "$(forms)" == "$(git rev-parse --short "$1") $(git rev-parse --short "$kept")" ]]; }
+check "... but shown to be on GitHub"               on_both "$old"
+check "... with the same change but for the workflow file, to be left out" test -n "$outside" -a -z "$(differs)"
+git commit -q --amend -m 'The fix, reworded'
+check "... also where an amend here reworded it"    goes_on
+check "... which is shown and compared the same"    on_both HEAD
+check "... and has no other change"                 test -z "$(differs)"
+echo 1 > src/more && git add . && git commit -q --amend -C "$old"
+check "... but one an amend here added to is not the same" on_both HEAD
+check "... though its subject is and the first checks pass" test "$(said)$(git log -1 --format=%s)" = "$(git log -1 --format=%s "$old")"
+check "... its own change being shown, for a person to decide" grep -q '^+++ b/src/more' <(differs)
+git reset -q --hard "$ahead" && echo 'on: merge_group' > .github/workflows/ci.yml
+GIT_AUTHOR_DATE="$(command git log -1 --format=@%at "$old") +0000" command git commit -q -am 'The workflow alone'
+check "... nor is one of that second compared that changes workflow files alone" test -z "$(forms)"
+begin
+check "a complete one is put in place"              quiet put
+check "... with its replies, in the same command"   test "$(cat "$q")$(git rev-parse feature)$(fidfab-pr-unpushable)" = "$queue_new$rewrite" -a "$(ls "$q"*)" = "$q"
+check "... once GitHub has it"                      test "$(there)" = "$rewrite"
+# Without replies, the command is the prompt's less the four parts it says to leave out.
+begin; rm "$q" "$q.new"
+bare="$(commands 3 | sed -e 's/test -s "$replies.new" && //' -e '/^ *ln .* && mv .* &&$/d' -e 's/ && rm "$before"$//')"
+check "without replies, four parts of it are left out" test "$(grep -cE '(^|&& ) *(test|ln|mv|rm) ' <<<"$bare")" = 0
+check "... and the rest puts the rewrite in place"  quiet env rewrite="$rewrite" bash -c "$bare"
+check "... here and on GitHub, with no replies made up" test "$(git rev-parse feature) $(there)" = "$rewrite $rewrite" -a -z "$(ls "$q"* 2>/dev/null)"
+printf '%s\n' "$queue_new" > "$q"
+# A fork starts from what GitHub has, the rewrite, in a clone without the commit it replaced.
+printf '%s\n' "$queue" > "$q.before-$(printf '%040d' 1)"; quiet state
+check "in a fork after such a cut the corrected replies stay" test "$(cat "$q")" = "$queue_new" -a "$(ls "$q"*)" = "$q"
+rm "$q" .fidfab/reviews/takeoff-tip; chmod -x "$tmp/github.git/hooks/pre-receive"
+unset -f git
 git checkout -q --detach
 check "a detached HEAD has no branch to compare"    not quiet fidfab-pr-unpushable
 cd "$tmp/repo"
@@ -2043,8 +2210,12 @@ check "... naming commits by hash alone"            grep -qF 'It names commits b
 # take the change off GitHub's branch with nobody told, and one rewritten halfway other changes too.
 check "... which has it before the branch is rewritten" test "$(grep -c 'in one comment on the pull request.*If the comment fails, stop here and leave the branch as it is.*Rewrite only commits GitHub does not have' <<<"$takeoff")" = 1
 check "... in one move, once the rewrite is complete" grep -qF 'leave the branch where it is until the rewrite and the replies below are complete' <<<"$takeoff"
-check "... the one command that resets it"          test "$(grep -c 'git reset' "$prompts/pr-steward-takeoff.md")$(commands 3 | grep -c '^ *git cat-file -e "$rewrite^{commit}" && mv .* && git reset --hard "$rewrite"$')" = 11
+check "... the one command that resets it, once GitHub has the rewrite" test "$(grep -c 'git reset' "$prompts/pr-steward-takeoff.md")$(commands 3 | tr -s '[:space:]' ' ' | grep -c 'git merge-base --is-ancestor "$tip" "$rewrite" && git push --force-with-lease="$branch:$tip" origin "$rewrite:refs/heads/$branch" && ln .* && mv .* && git reset --hard "$rewrite" && rm ')" = 11
+check "... the only one that pushes"                test "$(commands 3 | grep -c 'git push')$(grep -c 'git push origin' <<<"$takeoff")" = 10
 check "... with the new hashes in replies not posted yet" grep -qF 'make every reply in it that names a commit name it as' <<<"$takeoff"
+check "... or that of the commit there, for one GitHub has" grep -qF 'A commit you left out because GitHub'"'"'s branch already has its change, or what you kept of it, is not dropped: name the commit there that has it' <<<"$takeoff"
+check "... also one reverted there, which it does not bring back" test "$(grep -cF 'one step 1 found there in another form, also where a later commit there took it back' <<<"$takeoff")$(grep -cF 'Where a later commit there took it back, say so in the body and set `"resolve"` to `false`' <<<"$takeoff")" = 11
+check "... nor leaves out with a change made here"  test "$(grep -c 'the subject may differ.*holds a change GitHub lacks.*Do not decide what becomes of it: stop here, post no patch.*\*\*Post the changes as a patch' <<<"$takeoff")" = 1
 check "... and no thread resolved for a fix it took off" grep -qF 'a reply whose fix was, wholly or in part, a change you took off: name no commit you dropped, say in its body that this change is left for a person to apply, and set `"resolve"` to `false`' <<<"$takeoff"
 check "... and a rebased branch left to a person"   grep -qF "a person has to push the rebased branch, with a credential that has the \`workflow\` scope and that is never given to this sandbox" <<<"$takeoff"
 check "... after the dry run"                       grep -qF "\`$forced<branch>\` comes first" <<<"$takeoff"
@@ -2054,7 +2225,7 @@ check "... which name the rewrite the checks cannot see" test "$(grep -c 'if you
 check "... and one rewritten on GitHub, without a forced push" grep -qF "\`$onto<branch> <the first commit listed>\`" <<<"$takeoff"
 check "... nor the rebase past a merge"             grep -qF 'Only where all of this holds: - `git log --merges <the first commit listed>..HEAD` prints nothing' <<<"$takeoff"
 check "... nor over a commit that is not listed"    grep -qF "\`git log --format='%h %s' origin/<branch>..<the first commit listed>\` prints listed commits alone" <<<"$takeoff"
-check "... nor over a copy altered here, for the person to decide" test "$(grep -cF 'Unless this prints nothing, no error either, the commit is an altered copy' <<<"$takeoff")$(grep -cF 'none of the listed commits is an altered copy' <<<"$takeoff")" = 11
+check "... nor over a copy altered here, for the person to decide" test "$(grep -cF 'Unless this prints nothing for one of them, no error either, the commit is an altered copy' <<<"$takeoff")$(grep -cF 'none of the listed commits is an altered copy' <<<"$takeoff")" = 11
 check "... as the documentation says"               grep -qF 'Not where `git log --merges <the first commit listed>..HEAD`' "$root/docs/workflows.md"
 check "... for all three"                           test "$(tr -s '[:space:]' ' ' < "$root/docs/workflows.md" | grep -c 'Nor where `git log origin/<branch>..<the first commit listed>` prints a commit the comment does not list, .* nor where the comment names an altered copy')" = 1
 check "... whose changes made again bring nothing back" test "$(for f in "$prompts/pr-steward-takeoff.md" "$root/docs/workflows.md"; do tr -s '[:space:]' ' ' < "$f" | grep -c 'without what a merge took from a listed commit.*it lacks the changes of the listed commits, but for what .* kept of an altered copy, it has those of the commits only GitHub.s branch has .*, and nothing else differs'; done)" = $'1\n1'

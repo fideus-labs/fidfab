@@ -119,8 +119,10 @@
   there, whatever is chosen at the gate, until the notes are deleted
   ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
 - The stage that takes a workflow change off the branch can push back a commit a person took off
-  GitHub's branch, where the sandbox never fetched the branch while it had that commit: Fabro's
-  pushes leave no record in the sandbox. Whoever rewrote the branch compares the commits first
+  GitHub's branch, where the sandbox never fetched the branch while it had that commit (Fabro's
+  pushes leave no record in the sandbox), or where the commit got a new author date there or was
+  folded into another one: it is known by its author and that date. Whoever rewrote the branch
+  compares the commits first
   ([Workflow files GitHub refuses](workflows.md#workflow-files-github-refuses)).
 - A round for approved reviewers (`steward_auto`) has not run in Fabro or against GitHub.
   `fidfab-pr-status` is tested against a stubbed `gh`, and the graph with `fabro validate`; that
