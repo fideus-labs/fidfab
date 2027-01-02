@@ -1999,6 +1999,13 @@ commands() { awk -v n="$1" '/^ *```/ { p = /```sh/ && ++i == n; next } p' "${2:-
 first="$(commands 1)"
 said() { FIDFAB_BASE_BRANCH=main bash -c "$first" 2>"$tmp/said" || true; grep -E '^(fatal|error):' "$tmp/said" || true; }
 goes_on() { [[ -z "$(said)" ]]; }
+# Each later command gets a shell of its own, as there, with what the prompt has the agent fill in and
+# nothing an earlier one set (issue #81): a variable that is not set can leave a listing empty.
+check "no command between the prompt's blocks takes a variable" test -z "$(awk '/^ *```/ { p = !p; next } !p' "$prompts/pr-steward-takeoff.md" | grep -E '\$\{?[a-z_]')"
+# What a block takes without setting it is what the prompt says the agent sets in the same call.
+taken() { local n; for ((n = 1; n <= $(grep -c '```sh' "$prompts/pr-steward-takeoff.md"); n++)); do comm -23 <(commands $n | grep -oE '\$\{?[a-z_]+' | tr -d '${' | sort -u) \
+  <(commands $n | grep -oE '(^|[ ;])[a-z_]+\+?=' | tr -d ' ;+=' | sort -u); done | sort -u | sed 's/.*/`&`/' | paste -sd, | sed 's/,/, /g'; }
+check "... and a block only those it says are left to the agent" grep -qF "a command leaves to you ($(taken)) you set in the same call" "$prompts/pr-steward-takeoff.md"
 git reset -q --hard origin/feature && echo 'on: release' > .github/workflows/ci.yml
 git commit -q -am 'A workflow change'
 check "the change is taken off on top of GitHub's branch" goes_on
@@ -2007,7 +2014,7 @@ echo c > src/a && git commit -q -am 'Meanwhile, in the run'
 check "... also where a person pushed to it meanwhile" goes_on
 # But not a change they pushed meanwhile: the listing they chose by no longer holds.
 has_it="$(sed -n 's/^.*`\(git branch -r --contains <commit> [^`]*\)`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
-on_github() { branch=feature bash -c "${has_it/<commit>/$1}" 2>&1; }
+on_github() { bash -c "${has_it/<commit>/$1}" 2>&1; }
 check "a listed commit GitHub has by then is told"  test "$(on_github origin/feature | tr -d ' ')" = origin/feature
 check "... from one it lacks"                       test -n "$has_it" -a -z "$(on_github HEAD)"
 # On any branch, as fidfab-pr-unpushable counts, which would list it no more; not on one deleted since.
@@ -2072,8 +2079,19 @@ git push -q --force "$tmp/github.git" "$began:refs/heads/rewound"
 check "... also where GitHub's was taken back since" fails
 check "... and is in HEAD, with what was taken off" test "$(git merge-base origin/rewound HEAD) $(git ls-files src/drop)" = "$began src/drop"
 check "... which the push the person is told of brings back" quiet $forced"rewound"
-listing="$(sed -n "s/^ *\`\(git log --format='%h %s' \$tips .*\)\` lists commits, name them as well:.*/\1/p" "$prompts/pr-steward-takeoff.md")"
-check "... so the person is told what GitHub's had" test "$(branch=rewound tips="$(git log -g --format=%H origin/rewound)" bash -c "$listing" | cut -d' ' -f2-)" = 'Taken off, then rebased'
+listing="$(sed -n "s/^ *\`\(git log --format='%h %s' --stdin .*\)\`$/\1/p" "$prompts/pr-steward-takeoff.md")"
+had_by_then() { bash -c "$listing" | cut -d' ' -f2-; }
+check "... so the person is told what GitHub's had" test "$(had_by_then)" = 'Taken off, then rebased'
+mv .fidfab/reviews/takeoff-had "$tmp/had"
+check "... or the command fails, where nothing tells" not quiet bash -c "${listing:-true}"
+# Where the record cannot be written, what is there is an earlier round's or half of one, and the lookup
+# would read it without a word. So the checks end there: a rebase they told of leads to that lookup.
+mkdir .fidfab/reviews/takeoff-had
+check "... nor is that push told of where it cannot be kept" test "$(said)" = "STOP: not saved, so nothing tells later what GitHub's branch had"
+rmdir .fidfab/reviews/takeoff-had; mv "$tmp/had" .fidfab/reviews/takeoff-had
+mv .fidfab/reviews/takeoff-tip "$tmp/tip"; mkdir .fidfab/reviews/takeoff-tip
+check "... and a commit checked that cannot be kept is told" grep -qx 'STOP: not saved, so nothing tells step 3 what was checked' <(said)
+rmdir .fidfab/reviews/takeoff-tip; mv "$tmp/tip" .fidfab/reviews/takeoff-tip
 # Where GitHub's branch was put on the very commit of the base this checkout was rebased onto, with a
 # commit of the person's or as it is, HEAD has none of the base that it lacks, and the last command
 # passes. What was taken off is listed, by what a rebase keeps of a commit, for the person to leave out.
@@ -2246,8 +2264,10 @@ git remote set-url origin "$tmp/github.git"
 git push -q "$tmp/github.git" "$(git commit-tree -p origin/feature -m 'In the clone' 'origin/feature^{tree}'):refs/heads/cloned"
 git clone -q -b cloned "$tmp/github.git" "$tmp/clone"
 git push -q --force "$tmp/github.git" origin/feature:refs/heads/cloned
+mkdir -p "$tmp/clone/.fidfab/reviews"
 check "a commit the clone brought and GitHub lost is listed" test "$(cd "$tmp/clone" && said | sed 's/^[^ ]* //; s/ (GitHub had .*//')" = 'In the clone'
 check "... by a reflog that does not name it"       test "$(git -C "$tmp/clone" log -g --format=%s origin/cloned)" = "$(git log -1 --format=%s origin/feature)"
+check "... and by the command for a rebased branch" test "$(cd "$tmp/clone" && said >/dev/null && had_by_then)" = 'In the clone'
 # The person who pushes a rebased branch looks for such a commit themselves, as the documentation
 # tells them: no option of that push rejects one that brings it back.
 had_there="$(commands 1 <(sed -n '/^### Workflow files GitHub refuses/,/^### Commit history/p' "$root/docs/workflows.md"))"
@@ -2262,6 +2282,7 @@ rm -rf "$tmp/clone"; git push -q "$tmp/github.git" :cloned
 git push -q "$tmp/github.git" "$(git commit-tree -p origin/feature -m $'One\ttab' 'origin/feature^{tree}'):refs/heads/tabbed"
 git clone -q -b tabbed "$tmp/github.git" "$tmp/clone"
 git push -q --force "$tmp/github.git" origin/feature:refs/heads/tabbed
+mkdir -p "$tmp/clone/.fidfab/reviews"
 lost="$(git -C "$tmp/clone" rev-parse --short HEAD)"
 check "a tab in a subject leaves the hash in its place" test "$(cd "$tmp/clone" && said)" = "$lost One"$'\t'"tab (GitHub had $lost)"
 rm -rf "$tmp/clone"; git push -q "$tmp/github.git" :tabbed
@@ -2370,8 +2391,8 @@ check "the stage goes on where it was cut short"    goes_on
 # GitHub has the fix by then, so the second rewrite leaves its commit out: the new hashes show none
 # for a reply that names it, and GitHub never had the one it names. It is on GitHub's branch.
 check "... with no new hash for the fix GitHub has" test -z "$(git log --format=%H "origin/feature..$rewrite")$(git branch -r --contains "$old")"
-in_there="$(sed -n 's/^.*`\(git log "origin\/$branch"\)`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
-check "... but the one the prompt has it look up"   test "$(branch=feature bash -c "$in_there -1 --format=%H --grep='^Fix a\$'")" = "$rewrite"
+in_there="$(sed -n 's/^.*`\(git log origin\/<branch>\)`.*/\1/p' "$prompts/pr-steward-takeoff.md")"
+check "... but the one the prompt has it look up"   test "$(bash -c "${in_there/<branch>/feature} -1 --format=%H --grep='^Fix a\$'")" = "$rewrite"
 check "... and gets there"                          quiet put
 # What a person did on GitHub's branch since the cut stays done. HEAD has the fix under its old hash
 # alone, so the rewrite keeps what tells it, by the prompt's commands: the author's date. Taken off
@@ -2384,7 +2405,7 @@ as_it_was="$(sed -n 's/^.*`\(git commit -C\) <commit>`.*/\1/p' "$prompts/pr-stew
 both="$(sed -n "s/^.*\`\(git log [^\`]*--format='[<>] [^\`]*\)\`.*/\1/p" "$prompts/pr-steward-takeoff.md")"
 outside="$(sed -n "s/^.*\`\(-- ':[^\`]*\)\`.*/\1/p" "$prompts/pr-steward-takeoff.md")"
 # Each commit of HEAD listed with the date and author of one of GitHub's, and that one.
-forms() { branch=feature bash -c "$both" | awk '{ key = $3 " " $4 } $1 == "<" { there[key] = there[key] " " $2 }
+forms() { bash -c "$both" | awk '{ key = $3 " " $4 } $1 == "<" { there[key] = there[key] " " $2 }
   $1 == ">" { here[$2] = key } END { for (c in here) if (here[c] in there) print c there[here[c]] }'; }
 differs() { local pair; pair="$(forms)"; listed="${pair% *}" github="${pair#* }" bash -c "$(commands 2 | sed "\$s|\$| $outside|")" 2>&1; }
 begin; git worktree add -q --detach "$tmp/rewrite" "$ahead"
@@ -2451,7 +2472,7 @@ printf '%s\n' "$queue_new" > "$q"
 # A fork starts from what GitHub has, the rewrite, in a clone without the commit it replaced.
 printf '%s\n' "$queue" > "$q.before-$(printf '%040d' 1)"; quiet state
 check "in a fork after such a cut the corrected replies stay" test "$(cat "$q")" = "$queue_new" -a "$(ls "$q"*)" = "$q"
-rm "$q" .fidfab/reviews/takeoff-tip; chmod -x "$tmp/github.git/hooks/pre-receive"
+rm "$q" .fidfab/reviews/takeoff-{tip,had}; chmod -x "$tmp/github.git/hooks/pre-receive"
 unset -f git
 git checkout -q --detach
 check "a detached HEAD has no branch to compare"    not quiet fidfab-pr-unpushable
@@ -2487,6 +2508,7 @@ check "... but not once GitHub has one of the commits" grep -qF 'If it prints a 
 check "... leaving it to a person as a patch"       grep -qF 'post the patch in a fenced block in one comment on the pull request' <<<"$takeoff"
 check "... without the author's address, a secret or personal data" test "$(grep -c 'Take the patch from `git diff`, not `git format-patch`.*If it holds a secret or personal data, do not post it: stop here, leave the branch as it is' <<<"$takeoff")" = 1
 check "... naming commits by hash alone"            grep -qF 'It names commits by hash alone, never by subject' <<<"$takeoff"
+check "... in the steward log and the summary too"  grep -qF "So do the steward log, which goes to GitHub with the run's notes, and your summary." <<<"$takeoff"
 # A failed stage is pushed with its checkpoint: a branch rewritten before the patch was posted would
 # take the change off GitHub's branch with nobody told, and one rewritten halfway other changes too.
 check "... which has it before the branch is rewritten" test "$(grep -c 'in one comment on the pull request.*If the comment fails, stop here and leave the branch as it is.*Rewrite only commits GitHub does not have' <<<"$takeoff")" = 1

@@ -323,7 +323,14 @@ a Docker sandbox image and tests. Keep the following in mind.
   binary or a deleted file one side's version is left there without markers), and sets `resolve` to
   `false` in a queued reply whose fix it took off.
   Its checks say each failure in words (`STOP: …`), and the test runs them as the agent does, in one
-  call without `-e`: a `test` in the middle of a block that fails is one nobody sees. `git log -g`
+  call without `-e`: a `test` in the middle of a block that fails is one nobody sees. Each command of
+  the prompt runs in a shell of its own (Claude Code starts one per call), so none takes a variable
+  another set: without it, the lookup of what GitHub's branch had printed nothing and exited 0 (issue
+  #81). The first command keeps that in `.fidfab/reviews/takeoff-had`, which the lookup reads by
+  `--stdin <`, since the shell then fails where the file is missing. Where it cannot be written, the
+  first command ends there, before `STOP: rebased here` leads to a lookup in an earlier round's or half
+  a file; bash's own error begins with none of the words the prompt names, so both files it writes
+  have a `STOP:` of their own. `git log -g`
   leaves out what a ref was before its oldest reflog entry, which is what a clone brought (a clone
   writes none), so the prompt adds it (`origin/<branch>@{<number of entries>}`).
   That person's credential stays out of the sandbox, where agents go on after `[R]`: the prompt and
