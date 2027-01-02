@@ -8,3 +8,5 @@
   its lookup sets both variables itself.
 - The coverage stage added a check of the variables the blocks leave to the agent. All 1123 checks of `tests/test-pr-steward.sh` pass, as do the other tests `validate-workflows.sh` runs,
   `test-effort-levels.sh`, `sync-components.sh --check` and `shellcheck -S warning`.
+- The Codex review found that a failed write of `takeoff-had` went unsaid, and the lookup then read what
+  was there. The first command now says `STOP:` and ends there; a failed write of `takeoff-tip` is said too.

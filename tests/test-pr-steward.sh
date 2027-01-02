@@ -2084,7 +2084,14 @@ had_by_then() { bash -c "$listing" | cut -d' ' -f2-; }
 check "... so the person is told what GitHub's had" test "$(had_by_then)" = 'Taken off, then rebased'
 mv .fidfab/reviews/takeoff-had "$tmp/had"
 check "... or the command fails, where nothing tells" not quiet bash -c "${listing:-true}"
-mv "$tmp/had" .fidfab/reviews/takeoff-had
+# Where the record cannot be written, what is there is an earlier round's or half of one, and the lookup
+# would read it without a word. So the checks end there: a rebase they told of leads to that lookup.
+mkdir .fidfab/reviews/takeoff-had
+check "... nor is that push told of where it cannot be kept" test "$(said)" = "STOP: not saved, so nothing tells later what GitHub's branch had"
+rmdir .fidfab/reviews/takeoff-had; mv "$tmp/had" .fidfab/reviews/takeoff-had
+mv .fidfab/reviews/takeoff-tip "$tmp/tip"; mkdir .fidfab/reviews/takeoff-tip
+check "... and a commit checked that cannot be kept is told" grep -qx 'STOP: not saved, so nothing tells step 3 what was checked' <(said)
+rmdir .fidfab/reviews/takeoff-tip; mv "$tmp/tip" .fidfab/reviews/takeoff-tip
 # Where GitHub's branch was put on the very commit of the base this checkout was rebased onto, with a
 # commit of the person's or as it is, HEAD has none of the base that it lacks, and the last command
 # passes. What was taken off is listed, by what a rebase keeps of a commit, for the person to leave out.
@@ -2257,9 +2264,9 @@ git remote set-url origin "$tmp/github.git"
 git push -q "$tmp/github.git" "$(git commit-tree -p origin/feature -m 'In the clone' 'origin/feature^{tree}'):refs/heads/cloned"
 git clone -q -b cloned "$tmp/github.git" "$tmp/clone"
 git push -q --force "$tmp/github.git" origin/feature:refs/heads/cloned
+mkdir -p "$tmp/clone/.fidfab/reviews"
 check "a commit the clone brought and GitHub lost is listed" test "$(cd "$tmp/clone" && said | sed 's/^[^ ]* //; s/ (GitHub had .*//')" = 'In the clone'
 check "... by a reflog that does not name it"       test "$(git -C "$tmp/clone" log -g --format=%s origin/cloned)" = "$(git log -1 --format=%s origin/feature)"
-mkdir -p "$tmp/clone/.fidfab/reviews"
 check "... and by the command for a rebased branch" test "$(cd "$tmp/clone" && said >/dev/null && had_by_then)" = 'In the clone'
 # The person who pushes a rebased branch looks for such a commit themselves, as the documentation
 # tells them: no option of that push rejects one that brings it back.
@@ -2275,6 +2282,7 @@ rm -rf "$tmp/clone"; git push -q "$tmp/github.git" :cloned
 git push -q "$tmp/github.git" "$(git commit-tree -p origin/feature -m $'One\ttab' 'origin/feature^{tree}'):refs/heads/tabbed"
 git clone -q -b tabbed "$tmp/github.git" "$tmp/clone"
 git push -q --force "$tmp/github.git" origin/feature:refs/heads/tabbed
+mkdir -p "$tmp/clone/.fidfab/reviews"
 lost="$(git -C "$tmp/clone" rev-parse --short HEAD)"
 check "a tab in a subject leaves the hash in its place" test "$(cd "$tmp/clone" && said)" = "$lost One"$'\t'"tab (GitHub had $lost)"
 rm -rf "$tmp/clone"; git push -q "$tmp/github.git" :tabbed
