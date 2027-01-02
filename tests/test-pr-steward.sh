@@ -2508,6 +2508,7 @@ check "... but not once GitHub has one of the commits" grep -qF 'If it prints a 
 check "... leaving it to a person as a patch"       grep -qF 'post the patch in a fenced block in one comment on the pull request' <<<"$takeoff"
 check "... without the author's address, a secret or personal data" test "$(grep -c 'Take the patch from `git diff`, not `git format-patch`.*If it holds a secret or personal data, do not post it: stop here, leave the branch as it is' <<<"$takeoff")" = 1
 check "... naming commits by hash alone"            grep -qF 'It names commits by hash alone, never by subject' <<<"$takeoff"
+check "... in the steward log and the summary too"  grep -qF "So do the steward log, which goes to GitHub with the run's notes, and your summary." <<<"$takeoff"
 # A failed stage is pushed with its checkpoint: a branch rewritten before the patch was posted would
 # take the change off GitHub's branch with nobody told, and one rewritten halfway other changes too.
 check "... which has it before the branch is rewritten" test "$(grep -c 'in one comment on the pull request.*If the comment fails, stop here and leave the branch as it is.*Rewrite only commits GitHub does not have' <<<"$takeoff")" = 1
