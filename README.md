@@ -235,7 +235,7 @@ docker/
   build.sh               local build with optional baked-in target repository
   config/                Claude Code and Codex settings baked into the image
   rootfs/usr/local/bin/  fidfab-* helpers used by the workflows
-  rootfs/usr/local/lib/fidfab/  jq library: quote.jq renders untrusted text inert, checks.jq counts a PR's failed and pending checks;
+  rootfs/usr/local/lib/fidfab/  jq library: quote.jq renders untrusted text inert, checks.jq counts a PR's failed and pending checks, commits.jq finds the commits a review reply names;
                          pr_summary.py and its schema, which fidfab-pr-summary runs
   litellm/config.yaml    LiteLLM proxy model list (Gemini on Vertex AI)
 scripts/

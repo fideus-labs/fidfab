@@ -11,7 +11,8 @@
 # gets no reply, one whose reply could not be posted is unresolved again (unless it was resolved
 # before the helper ran), and one that already ends with that reply of ours (GitHub took it, and
 # gh got no answer) gets it no second time; one with a comment since the listing that is not ours
-# gets neither reply nor resolution. The ungated steward's prompt posts through it as well.
+# gets neither reply nor resolution. Nor does any while a reply that resolves its thread names a commit
+# that is off the branch. The ungated steward's prompt posts through it as well.
 # It looks again while a head pushed moments ago has no checks, which would read as done.
 # A commit with a workflow file GitHub refuses (fidfab-pr-unpushable) stops the steward at a human
 # gate, before any other round and without the wait.
@@ -1186,6 +1187,241 @@ check "run from a subdirectory, the preview finds the replies" grep -qF 'thread 
 check "... and the helper posts them"               quiet in_sub fidfab-pr-reply
 check "... from the checkout's top level"           test "$(paste -sd ' ' "$FIX/calls")" = "resolve PRRT_1 reply PRRT_1" -a ! -e "$r" -a ! -e sub/.fidfab
 rmdir sub
+# A reply may name a commit that is no longer on the branch: a person dropped it here, an earlier
+# round's reply still in the queue. GitHub does not get that fix, so its thread is not resolved for it.
+echo dropped > dropped.txt && git add dropped.txt && git commit -q -m "Dropped fix"; dropped="$(git rev-parse HEAD)"
+git reset -q --hard HEAD^ && echo kept > kept.txt && git add kept.txt && git commit -q -m "Kept fix"
+names() {  # <body> [<resolve>]: the queue, that reply after one that names nothing
+  jq -n --arg b "$1" --argjson resolve "${2:-true}" '[{thread: "PRRT_2", body: "Kept", resolve: true}, {thread: "PRRT_1", body: $b, $resolve}]' > "$r"
+  : > "$FIX/calls"; rm -f "$FIX"/{comments,resolved}-*
+}
+base="$(github)"; names "Fixed in $dropped"
+check "a reply that resolves for a dropped commit is refused" refuses fidfab-pr-reply
+check "... before anything is pushed, resolved or posted, for any thread" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+check "... naming the reply and the commit"         grep -qF "entry 2: resolves its thread, but names commit $dropped, which is not on the branch" <(fidfab-pr-reply 2>&1)
+check "... as the preview does"                     grep -qF "entry 2: resolves its thread, but names commit $dropped, which is not on the branch" <(grep -A2 'NOT POSTABLE' <(fidfab-pr-reply --preview))
+names "Fixed in \`${dropped:0:7}\`."
+check "... also by its short hash"                  refuses fidfab-pr-reply
+names "Fixed in $dropped $(printf 'y%.0s' {1..20000})"
+check "... and one too long for the preview for its length alone, not searched for hashes" \
+  test "$(fidfab-pr-reply 2>&1 | grep -o 'entry 2: .* than 20000 characters\|names commit')" = "entry 2: the reply is longer than 20000 characters"
+names "Fixed: [the commit](https://github.com/o/r/commit/$dropped), after $(git rev-parse HEAD)"
+check "... or in a link, beside one of the branch"  refuses fidfab-pr-reply
+# Git takes four characters of a hash, where no other object has them: so few are a commit where the
+# text says so, and nowhere else.
+short="$(git rev-parse --short=4 "$dropped")"
+for text in "Fixed in <id>." "Addressed by \`<id>\`" "Done in **<ID>**" "See commit <id>" \
+  "Fixed: https://github.com/o/r/commit/<id>" "Fixed: https://github.com/o/r/pull/1/commits/<id>"; do
+  base="$(github)" named="${text/<id>/$short}"; names "${named/<ID>/${short^^}}"
+  check "... also by the fewest characters git takes: $text" refuses fidfab-pr-reply
+  check "... with nothing pushed, resolved or posted" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+done
+# In a list of commits the words that say so come once, before the first.
+here="$(git rev-parse --short=4 HEAD)"
+for text in "Fixed in commits \`<here>\` and \`<id>\`." "Fixed in <here>, <id>" "Addressed by <here>, <head>, and <id>" \
+  "Fixed in <here> (the parser) and in <id> (its tests)" "Fixed in [<here>](https://github.com/o/r/pull/1) & [<id>](https://github.com/o/r/pull/1)" \
+  "Fixed in <here> (parse()), <id> (tests)." "Fixed in <here> (parse(read(x)), twice) and <id>" \
+  "Fixed in [this commit](https://github.com/o/r/commit/<here>) (parser) and <id> (tests)." "Fixed in <here> (parser) (see #80), <id>" \
+  $'Fixed in:\n- <here> (parser)\n- <id> (tests)' $'Fixed in:\n- <here>.\n- <id>.'; do
+  base="$(github)" named="${text//<here>/$here}"; named="${named/<head>/$(git rev-parse HEAD)}"; names "${named/<id>/$short}"
+  check "... also after another in a list: $text" refuses fidfab-pr-reply
+  check "... which the preview flags" grep -qF "entry 2: resolves its thread, but names commit $short," <(grep -A2 'NOT POSTABLE' <(fidfab-pr-reply --preview))
+  check "... and nothing is pushed, resolved or posted" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+done
+names "Commit $dropped is off the branch: left for a person" false
+check "one that leaves its thread open may name it" quiet fidfab-pr-reply
+check "... and is posted"                           test "$(paste -sd ' ' "$FIX/calls")" = "resolve PRRT_2 reply PRRT_2 reply PRRT_1" -a "$(github)" = "$(git rev-parse HEAD)"
+# A number, a color or a digest is not a commit, nor is a hash this checkout never had.
+names "Fixed in $(git rev-parse --short HEAD), on top of $(git rev-parse HEAD^): 1234567 rows, #1a2b3c4d, $(printf '%040d' 7)"
+check "a reply that names commits of the branch is posted" quiet fidfab-pr-reply
+check "... and its thread resolved"                 test "$(paste -sd ' ' "$FIX/calls")" = "resolve PRRT_2 reply PRRT_2 resolve PRRT_1 reply PRRT_1"
+# Nor is a part of a longer word, such as a checksum in base64.
+names "The checksum is now sha512-Zq${dropped:0:9} or ${dropped:0:9}Zq"
+check "... nor is its hash inside a longer word a commit" quiet fidfab-pr-reply
+# But where the text says that the fix is in it, one this checkout has no commit for is no fix GitHub has:
+# a hash an agent mistyped, or one whose object is gone.
+on="$(git rev-parse HEAD)" absent="${dropped%?}"; [[ "$dropped" == *0 ]] && absent+="1" || absent+="0"
+check "the checkout has neither of two hashes"      test -z "$(git rev-parse -q --verify "$absent^{commit}"; git rev-parse -q --verify "0badc0d^{commit}")"
+for text in "Fixed in $absent." "Fixed in commit \`0badc0d\`" "Addressed by commits $on and 0badc0d" "Done in **0BADC0D**" \
+  "Fixed in \`$on\` (the parser), \`0badc0d\` (its tests)" "Resolved in [0badc0d](https://github.com/o/r/commit/0badc0d)" \
+  "Fixed in commit $on and commit 0badc0d." "Fixed in \`$on\` and in commit \`0badc0d\`" "Fixed in $on (parse()), 0badc0d (tests)" \
+  "Fixed in [commit $on](https://github.com/o/r/pull/1) and [commit 0badc0d](https://github.com/o/r/pull/1)" \
+  "Fixed in https://github.com/o/r/commit/$absent" "Fixed in [the commit](https://github.com/o/r/commit/0badc0d)" \
+  "Fixed in: $absent" "**Fixed in:** \`0badc0d\`" "Fixed in [the \`a[0]\` check](https://github.com/o/r/commit/0badc0d \"Fix\")" \
+  "Fixed in <https://github.com/o/r/pull/1/commits/$on#diff-1>, <https://github.com/o/r/commit/0badc0d>" \
+  "Fixed in <https://github.com/o/r/commit/$on?files=a,b>, 0badc0d" "Fixed in https://github.com/o/r/commit/$on#a,0badc0d" \
+  "Fixed in **[the parser](https://github.com/o/r/commit/$on)** and **[its tests](https://github.com/o/r/commit/0badc0d)**" \
+  "Fixed in $on (0badc0d)." "Fixed in [$on](https://github.com/o/r/commit/$on) (the parser), 0badc0d" \
+  "Fixed in [the parser](https://github.com/o/r/commit/$on) (0badc0d)." "Fixed in:"$'\n'"- $on (the parser)"$'\n'"- 0badc0d (its tests)" \
+  "Fixed in:"$'\n'"- $on."$'\n'"- 0badc0d." "Fixed in [0bad](https://github.com/o/r/commit/0badc0d)"; do
+  base="$(github)" named="$(grep -oiE "$absent|0badc0d" <<<"$text" | head -n 1)"; names "$text"
+  check "a reply that resolves as fixed in an unknown commit is refused: $text" refuses fidfab-pr-reply
+  check "... which the preview flags" grep -qF "entry 2: resolves its thread as fixed in $named, but this checkout has no such commit" <(grep -A2 'NOT POSTABLE' <(fidfab-pr-reply --preview))
+  check "... and nothing is pushed, resolved or posted" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+done
+names "Not fixed in $absent after all: left for a person" false
+check "... but not one that leaves its thread open" quiet fidfab-pr-reply
+# A commit of another repository is cited in other words, or in a note; a release is digits alone, and
+# a word of a few letters can read like a hash.
+names "No change: numpy has it since commit 0badc0d (https://github.com/numpy/numpy/commit/$absent), introduced in 0badc0d and fixed in 20261204."
+check "a commit elsewhere, or a release, may be cited" quiet fidfab-pr-reply
+names "Fixed in $on (as numpy did in 0badc0d) and $(git rev-parse HEAD^), and addressed by added tests"
+check "... also in a note between two commits of the branch" quiet fidfab-pr-reply
+names "Fixed in $on (read(), which numpy fixed in 0badc0d), $(git rev-parse HEAD^)"
+check "... and in one with parentheses of its own"  quiet fidfab-pr-reply
+names "Fixed in $on (https://github.com/numpy/numpy/commit/$absent), $on ([numpy's](https://github.com/numpy/numpy/commit/$absent))"
+check "... and by a link in one"                    quiet fidfab-pr-reply
+names "Fixed in [the parser](https://github.com/o/r/commit/$on) (as numpy did in 0badc0d), $on (read()) (numpy: 0badc0d)"
+check "... and in a second note after one commit"   quiet fidfab-pr-reply
+# Nor are a few characters that only look like one, where the text does not call them a commit, or are
+# those of a commit of the branch.
+names "$short rows, not ${short}Zq, #$short; fixed in $(git rev-parse --short=4 HEAD)"
+check "... nor a short word the text calls no commit" quiet fidfab-pr-reply
+# Four digits after a verb are a year or an amount as well, unless the verb says that a fix is there.
+# The commit is one off the branch whose hash starts with them, about one in seven.
+n=0 digits=""
+until [[ "$digits" =~ ^[0-9]{4}$ ]] || (( ++n > 500 )); do
+  digits="$(git rev-parse --short=4 "$(git commit-tree -p HEAD -m "Digits $n" 'HEAD^{tree}')")"
+done
+check "a commit off the branch starts with four digits" test "$(git rev-parse -q --verify "$digits^{commit}" | cut -c1-4)" = "$digits"
+names "No change: deprecated in $digits, and the limit was raised by $digits and replaced with \`$digits\`."
+check "a year or an amount after a verb is no commit" quiet fidfab-pr-reply
+for text in "Fixed in <id>." "Addressed by \`<id>\`" "See commit <id>" "Fixed: https://github.com/o/r/commit/<id>"; do
+  names "${text/<id>/$digits}"
+  check "... but one where the text names the fix is: $text" refuses fidfab-pr-reply
+done
+# So too in a list: each word of one is looked up by what the verb before the list says, and what
+# follows the last commit is not in the list.
+n=0 letters=""
+until [[ "$letters" =~ ^[0-9a-f]{4,6}$ && "$letters" == *[a-f]* ]] || (( ++n > 500 )); do
+  letters="$(git rev-parse --short=4 "$(git commit-tree -p HEAD -m "Letters $n" 'HEAD^{tree}')")"
+done
+here="$(git rev-parse --short=4 HEAD)"
+names "Fixed in $here and $digits"
+check "a hash of digits alone is refused after another in a list" refuses fidfab-pr-reply
+names "Corrected in $here and commit $digits"
+check "... after another verb too, where the list calls it a commit" refuses fidfab-pr-reply
+names "Corrected in $digits and $letters"
+check "... and after any verb one with a letter is" test "$(fidfab-pr-reply 2>&1 | grep -o 'names commit [0-9a-f]*')" = "names commit $letters"
+names "Fixed in $here ($digits rows). $digits more load now; corrected with $(git rev-parse HEAD) and $digits others."
+check "... but not a number after the list, or in one after another verb" quiet fidfab-pr-reply
+names "Fixed in $here ($digits rows), $here."
+check "... nor one in a note between two commits of the branch" quiet fidfab-pr-reply
+names "Fixed in $here (read() of $digits rows), $here."
+check "... nor in one with parentheses of its own"  quiet fidfab-pr-reply
+names "Fixed in [the rows](https://github.com/o/r/commit/$on) ($digits rows), $here (read()) ($digits more) (all), $here."
+check "... nor in a second note after one commit"   quiet fidfab-pr-reply
+names "Fixed in https://github.com/o/r/pull/$digits/commits/$on#diff-$absent and [the $digits rows](https://github.com/o/r/commit/$on)"
+check "... nor in a link to one, before or after its hash or in its text" quiet fidfab-pr-reply
+names "Fixed in <https://github.com/o/r/commit/$on?files=(a),0badc0d;$digits>, [the rows](<https://github.com/o/r/commit/$here#a,$digits>)"
+check "... nor after a comma in one in angle brackets" quiet fidfab-pr-reply
+# A note that calls a hash a commit says so for itself, and parentheses around commits are no note.
+for text in "Fixed in $here (its tests in commit <id>), $here." "Fixed in [$here](https://github.com/o/r/commit/<id>), $here." \
+  "Fixed in ($here, <id>)" "Fixed in $here and ($here, <id>)" "Fixed in $here (<id>), $here." "Fixed in $here (<id>)." \
+  "Fixed in $here (see commit $here (as commit <id>), $here), $here." "Fixed in [the fix, commit <id>](https://github.com/o/r/commit/$on)"; do
+  names "${text/<id>/$digits}"
+  check "... but a commit in parentheses is one: $text" refuses fidfab-pr-reply
+done
+# commits.jq by itself: the hashes it finds in a text, each with a ! where the text says that the fix is in it.
+hashes() { jq -rn -L "$root/docker/rootfs/usr/local/lib/fidfab" --arg b "$1" 'include "commits"; [$b | named_commits | .hash + if .fixed then "!" else "" end] | join(" ")'; }
+while IFS='|' read -r want text; do
+  check "the hashes in \"$text\" are: $want"        test "$(hashes "$(printf '%b' "$text")")" = "$want"
+done <<'TEXTS'
+0badc0d! abcdef0!|Fixed in abcdef0, 0badc0d
+0badc0d!|Fixed in:\n- 0badc0d
+a3f9 abcdef0!|**Fixed in:**\n\n* `abcdef0` (parse())\n* `a3f9`
+0badc0d! abcdef0!|Fixed in commits:\r\n  1. abcdef0\r\n  2. 0badc0d
+0badc0d! abcdef0!|Addressed by\n- [the parser](https://github.com/o/r/commit/abcdef0),\n- commit 0badc0d
+5207 abcdef0|See commits:\n- abcdef0\n- 5207
+a3f9|Deprecated in:\n- 2026\n- a3f9
+0badc0d abcdef0!|Fixed in abcdef0.\n- numpy has it in commit 0badc0d
+abcdef0!|Fixed in abcdef0:\n- 2026 rows are read now
+0badc0d abcdef0!|Fixed in abcdef0 (as numpy did, fixed in 0badc0d)\n- abcdef0
+42c3 abcdef0!|Fixed in:\n- abcdef0.\n- 42c3.
+0badc0d! abcdef0!|Fixed in:\n- abcdef0.\n- 0badc0d.
+0badc0d! 1badc0d abcdef0!|Upstream: 1badc0d\nFixed in:\n- abcdef0,\n- 0badc0d
+0badc0d! 1badc0d abcdef0!|Upstream 1badc0d, fixed in:\n- abcdef0,\n- 0badc0d
+0badc0d! 1badc0d abcdef0!|Upstream 1badc0d fixed in:\n- abcdef0,\n- 0badc0d: its tests
+0badc0d! 1badc0d abcdef0!|Fixed in commits:\n\n1. abcdef0: the parser,\n   which reads on\n\n2. 0badc0d: its tests\n\nAs in numpy:\n- 1badc0d
+0badc0d! abcdef0! abcdef1!|Fixed in abcdef0 and in\n- abcdef1\n- 0badc0d
+0badc0d abcdef0!|Fixed in abcdef0.\n- 0badc0d is numpy's
+0bad 0badc0d000000000000000000000000000000000!|Fixed in [0bad](https://github.com/o/r/commit/0badc0d000000000000000000000000000000000)
+1234567 1234567a!|Fixed in [1234567](https://github.com/o/r/commit/1234567a)
+0badc0d! abcdef0!|Fixed in [commit 0badc0d](https://github.com/o/r/commit/abcdef0)
+0badc0d! abcdef0!|Fixed in commit [0badc0d](https://github.com/o/r/commit/abcdef0)
+0badc0d abcdef0!|Fixed in abcdef0 (as in [0badc0d](https://github.com/numpy/numpy/commit/0badc0d))
+0badc0d|Fixed in the commit 0badc0d
+1234567|Fixed in 1234567
+1234567a!|Fixed in 1234567a
+0badc0d abcdef0|Fixed in both abcdef0 and 0badc0d
+|No change: 2026 rows, and a3f9 in the\n- 5207 others
+TEXTS
+# Nor is a tag or a branch a commit the reply names, though git looks a name up before a hash.
+git tag 20261204 "$dropped"; git branch 2026120 "$dropped"
+names "No change: the data set is the release 20261204, from 2026120."
+check "a tag or a branch named in digits is no commit" quiet fidfab-pr-reply
+git tag -d 20261204 >/dev/null; git branch -q -D 2026120
+# A ref named as the short hash of a dropped commit, which git looks up first, does not hide the commit.
+git tag "${dropped:0:7}" HEAD; git branch "${dropped:0:8}" HEAD
+for n in 7 8; do
+  names "Fixed in ${dropped:0:n}"
+  check "a ref named as the $n digits of a dropped commit does not hide it" grep -qF "names commit ${dropped:0:n}, which is not on the branch" <(fidfab-pr-reply 2>&1)
+done
+git tag -d "${dropped:0:7}" > /dev/null; git branch -q -D "${dropped:0:8}"
+# The checkout keeps the dropped commit in its reflog, by whatever spelling; each one named is listed.
+names "Fixed in ${dropped^^} and $(git rev-parse HEAD)"
+check "a dropped commit in capitals is refused"     refuses fidfab-pr-reply
+git reset -q --hard HEAD^; kept="$(git rev-parse 'HEAD@{1}')"
+names "Fixed in $dropped and $kept, $dropped"
+check "two dropped commits are each named, once"    test "$(fidfab-pr-reply 2>&1 | grep -c 'entry 2: resolves its thread, but names commit')" = 2
+git reset -q --hard "$kept"
+# Entries of the wrong shape are reported, and do not hide the dropped commit of one after them.
+jq -n --arg b "Fixed in $dropped" '[5, {thread: "PRRT_2", body: 5, resolve: true}, {thread: "PRRT_1", body: $b, resolve: true}]' > "$r"
+fidfab-pr-reply > "$p" 2>&1 && rc=0 || rc=$?
+check "a malformed entry does not hide a dropped commit" test "$rc" = 3 -a "$(grep -o '^entry [0-9]: [a-z]*' "$p" | paste -sd ,)" = "entry 1: needs,entry 2: needs,entry 3: resolves"
+echo "Fixed in $dropped" > "$r"
+check "a queue that is no JSON is refused as that"  grep -qxF 'the replies file is not valid JSON' <(fidfab-pr-reply 2>&1)
+check "... alone"                                   not grep -qF 'could not be read' <(fidfab-pr-reply 2>&1)
+# Where jq fails to read the commits out of the replies (killed, out of memory), none was looked up: that is no
+# reply without a commit. The stub fails that one call, with a message or, killed, without.
+mkdir -p "$tmp/nojq"
+printf '#!/bin/sh\ncase "$*" in *named_commits*) [ -z "$JQ_KILLED" ] || kill -9 $$; echo "jq: error: no memory" >&2; exit 5 ;; esac\nexec "%s" "$@"\n' "$(type -P jq)" > "$tmp/nojq/jq"
+chmod +x "$tmp/nojq/jq"
+base="$(github)"; names "Fixed in $dropped"
+check "commits that cannot be read from the replies refuse them" refuses env PATH="$tmp/nojq:$PATH" fidfab-pr-reply
+check "... with nothing pushed, resolved or posted" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+check "... as the preview says, with jq's message"  grep -qF 'the commits the replies name could not be read, so whether the branch has them is not checked; try again, and reword the replies if it stays so: jq: error: no memory' <(grep -A2 'NOT POSTABLE' <(PATH="$tmp/nojq:$PATH" fidfab-pr-reply --preview))
+check "... also where jq is killed without one"     refuses env JQ_KILLED=1 PATH="$tmp/nojq:$PATH" fidfab-pr-reply
+check "... with nothing pushed, resolved or posted" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+# Nor can it tell where git fails to look a hash up: that is not a hash the checkout does not know, which
+# passes where the text does not say that the fix is there. The stub fails either half of the lookup.
+mkdir -p "$tmp/nolookup"
+printf '#!/bin/sh\ncase "$*" in *"$GIT_FAIL_LOOKUP"*) echo "fatal: no memory" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$(type -P git)" > "$tmp/nolookup/git"
+chmod +x "$tmp/nolookup/git"
+for half in --disambiguate= --batch-check=; do
+  base="$(github)"; names "See commit $dropped"
+  check "a commit git fails to look up refuses the replies: $half" refuses env GIT_FAIL_LOOKUP="$half" PATH="$tmp/nolookup:$PATH" fidfab-pr-reply
+  check "... with nothing pushed, resolved or posted" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a "$(jq length "$r")" = 2
+  check "... as the preview says"                   grep -qF "entry 2: git could not look up commit $dropped, so whether the branch has it is not checked" <(grep -A2 'NOT POSTABLE' <(GIT_FAIL_LOOKUP="$half" PATH="$tmp/nolookup:$PATH" fidfab-pr-reply --preview 2>/dev/null))
+done
+# A held commit gets another hash when it is put back, so a gated draft that names one is flagged too.
+echo named > named.txt && git add named.txt && git commit -q -m "Named fix"
+names "Fixed in $(git rev-parse HEAD)"; quiet fidfab-pr-commits hold
+check "a reply that names a held commit is flagged" grep -qF 'entry 2: resolves its thread, but names commit' <(grep -A2 'NOT POSTABLE' <(fidfab-pr-reply --preview))
+check "... and is to name none, since its fix is not gone" grep -qF 'where its fix is held for approval, or the thread needs no fix, name no commit' <(grep -A2 'NOT POSTABLE' <(fidfab-pr-reply --preview))
+# A fresh checkout of the branch has the held commit in the bundle alone. One for each: the first
+# preview leaves the commit in the checkout, where the publish would find it.
+for fresh in fresh-preview fresh-publish; do
+  git clone -q -b feature "$tmp/origin.git" "$tmp/$fresh"
+  echo '.fidfab/' >> "$tmp/$fresh/.git/info/exclude"; cp -r .fidfab "$tmp/$fresh/"
+done
+held_id="$(git bundle list-heads "$b" HEAD | cut -d' ' -f1)" base="$(github)"
+check "a fresh checkout lacks the held commit"      not quiet git -C "$tmp/fresh-preview" cat-file -e "$held_id"
+check "... and its first preview flags the reply"   grep -qF "entry 2: resolves its thread, but names commit $held_id" <(cd "$tmp/fresh-preview" && fidfab-pr-reply --preview)
+check "... as does a publish without a preview"     refuses env -C "$tmp/fresh-publish" fidfab-pr-reply
+check "... which puts nothing back, pushes and posts nothing" test "$(github)" = "$base" -a ! -s "$FIX/calls" -a -s "$tmp/fresh-publish/$b" -a "$(git -C "$tmp/fresh-publish" rev-parse HEAD)" = "$base"
+rm -rf "$tmp/fresh-preview" "$tmp/fresh-publish"
+rm -f "$b" "$r"
 # GitHub may resolve a thread whose answer never reaches gh: resolved and unanswered, it would
 # drop out of the next listing. The helper reads it again and, finding it resolved, posts the
 # reply; where no read succeeds, it takes back the resolution it may have made.
@@ -1378,6 +1614,12 @@ check "... and leaves a reply the helper held back" grep -qF 'reply to a thread 
 # Replies an earlier round did not post, to threads that may be resolved now, are not lost to
 # the next round's.
 check "... and keeps the replies an earlier round left" grep -qF 'Keep the replies an earlier round left there' <<<"$flat"
+# But not one whose fix a person has taken off the branch since: the helper refuses it where it names
+# the commit, and the whole file with it, and cannot tell where it names none.
+check "... but one that resolves for a fix that is gone" grep -qF 'and one that resolves its thread for a fix the branch no longer has (a person may have taken its commit off): say in its body what became of the fix and set `"resolve"` to `false`' <<<"$flat"
+check "... which the helper refuses, as it is told"  grep -qF 'It refuses the whole file, before it pushes, while a reply that resolves its thread names a commit the branch does not have: correct that reply as above and run it again' <<<"$flat"
+# A hash that no commit has is refused only in a form the helper reads as one that has the fix.
+check "... and is told the form to name a fix in"   grep -qF 'Name the commit of a fix as `Fixed in <hash>`, with seven characters of the hash or more and a letter among them (where those are digits alone, give more of the hash), and several on one line with commas between them' <<<"$flat"
 # A dropped commit has no new hash to name: a reply citing it would cite nothing GitHub gets.
 check "... and names no commit it drops"            grep -qF 'no reply may name a commit you drop for it' <<<"$flat"
 # After the rebase of a conflict a queued reply may name a commit that has no new hash: dropped,
@@ -2108,6 +2350,19 @@ for cut in ln mv reset rm "reset below"; do
   check "... of which no copy is left to come back later" test -z "$(ls "$q".before-* 2>/dev/null)"
 done
 rewrite="$above"
+# A person may drop the refused commit here instead, since GitHub has the rewrite by then. The replies of
+# before, back in the queue, name that commit: ungated, nobody but the helper stops them.
+begin; : > "$FIX/calls"; rm -f "$FIX"/{comments,resolved}-*
+quiet env PATH="$tmp/cut/reset:$PATH" rewrite="$rewrite" bash -c "$(commands 3)" || true
+ungated_state() { FIDFAB_STEWARD_GATE=false state "$FIX/threads.json"; }
+check "a stage cut short, ungated, stops at the gate" test "$(ungated_state)" = unpushable
+git reset -q --hard origin/feature
+check "... and goes on where a person drops the commit" test "$(ungated_state)" = work -a "$(git rev-parse HEAD)" = "$rewrite"
+check "... with the replies of before, which name it" test "$(cat "$q")" = "$queue"
+check "... but are not posted, nor their threads resolved" test "$(refuses fidfab-pr-reply && echo refused)$(cat "$FIX/calls")" = refused
+jq --arg b "Fixed in $rewrite" 'map(.body = $b)' <<<"$queue" > "$q"
+check "... until they name the commit GitHub has"   quiet fidfab-pr-reply
+check "... for which the thread is resolved"        test "$(paste -sd ' ' "$FIX/calls")" = "resolve PRRT_1 reply PRRT_1"
 # The person chooses the stage again: GitHub has the rewrite by then, and the command goes through.
 begin; quiet env PATH="$tmp/cut/reset:$PATH" rewrite="$rewrite" bash -c "$(commands 3)" || true
 quiet state; printf '%s\n' "$queue_new" > "$q.new"

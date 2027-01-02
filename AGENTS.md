@@ -44,7 +44,7 @@ a Docker sandbox image and tests. Keep the following in mind.
   `outcome=failed` edge to where it leads anyway.
 - `tests/test-pipeline-order.sh` must pass after any change to a workflow graph or to a prompt
   that addresses a review or answers a review thread, `pull-request.md`, `pr-steward.fabro`, a
-  `fidfab-pr-*` helper, `quote.jq` or `checks.jq` (`validate-workflows.sh` runs it too).
+  `fidfab-pr-*` helper, `quote.jq`, `checks.jq` or `commits.jq` (`validate-workflows.sh` runs it too).
   `small`, `medium` and `verify`
   run coverage, the ponytail review (`simplify.fabro`), the Codex review, the Claude review, the
   CodeRabbit review, the security review, the personal-data audit, commit and PR, the change
@@ -194,12 +194,18 @@ a Docker sandbox image and tests. Keep the following in mind.
 - `tests/test-pr-steward.sh` must pass after any change to `fidfab-pr-status`,
   `fidfab-pr-reply`, `fidfab-pr-commits`, `fidfab-pr-wait`, `fidfab-pr-label`,
   `fidfab-pr-unpushable`, `quote.jq`,
-  `checks.jq`, the mark, wait, backoff, auto, takeoff or publish node of `pr-steward.fabro`,
+  `checks.jq`, `commits.jq`, the mark, wait, backoff, auto, takeoff or publish node of `pr-steward.fabro`,
   `pr-steward.md`, `pr-steward-takeoff.md`, `pr-steward-revise.md`, `partials/steward-replies.md` or a workflow graph's `stall_timeout`.
   Only `fidfab-pr-reply` resolves a review thread or replies to
   one, from the checkout's top level wherever it is started, in one order: push, resolve, reply. It
   stops at the first step that fails and names it, so no thread is resolved for a fix GitHub does
-  not have, or answered and left open by a failed resolution. A reply it could not post, and does
+  not have, or answered and left open by a failed resolution. Before the push it refuses the whole
+  queue while a reply that resolves its thread names a commit HEAD lacks (a person dropped it in the
+  sandbox, or a takeoff cut short left the earlier replies, issue #80), in the preview too; a word
+  that is no commit of the checkout says nothing, unless the reply says the fix is there (`Fixed in
+  <hash>`, of seven characters or more with a letter among them, or a link to that commit, alone or
+  in a list: the form `pr-steward.md` gives, which `commits.jq` reads), and a reply that names none
+  is the steward's to check (`pr-steward.md`). A reply it could not post, and does
   not find in the thread when it reads it again, takes back the resolution it made (not one the
   thread had before it ran, which it does not resolve again either), so the thread is listed again;
   a resolution that fails is read again too, and goes on to the reply when it took (GitHub resolved,
