@@ -6,5 +6,5 @@
   one a command that took `branch` or `tips` from the environment, or a new check of this.
 - Prompt changed, components synced, AGENTS.md and `docs/testing.md` updated. `docs/workflows.md` stays:
   its lookup sets both variables itself.
-- All 1122 checks of `tests/test-pr-steward.sh` pass, as do the other tests `validate-workflows.sh` runs,
+- The coverage stage added a check of the variables the blocks leave to the agent. All 1123 checks of `tests/test-pr-steward.sh` pass, as do the other tests `validate-workflows.sh` runs,
   `test-effort-levels.sh`, `sync-components.sh --check` and `shellcheck -S warning`.

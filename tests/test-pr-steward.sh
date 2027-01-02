@@ -2002,6 +2002,10 @@ goes_on() { [[ -z "$(said)" ]]; }
 # Each later command gets a shell of its own, as there, with what the prompt has the agent fill in and
 # nothing an earlier one set (issue #81): a variable that is not set can leave a listing empty.
 check "no command between the prompt's blocks takes a variable" test -z "$(awk '/^ *```/ { p = !p; next } !p' "$prompts/pr-steward-takeoff.md" | grep -E '\$\{?[a-z_]')"
+# What a block takes without setting it is what the prompt says the agent sets in the same call.
+taken() { local n; for n in 1 2 3; do comm -23 <(commands $n | grep -oE '\$\{?[a-z_]+' | tr -d '${' | sort -u) \
+  <(commands $n | grep -oE '(^|[ ;])[a-z_]+\+?=' | tr -d ' ;+=' | sort -u); done | sort -u | sed 's/.*/`&`/' | paste -sd, | sed 's/,/, /g'; }
+check "... and a block only those it says are left to the agent" grep -qF "a command leaves to you ($(taken)) you set in the same call" "$prompts/pr-steward-takeoff.md"
 git reset -q --hard origin/feature && echo 'on: release' > .github/workflows/ci.yml
 git commit -q -am 'A workflow change'
 check "the change is taken off on top of GitHub's branch" goes_on
