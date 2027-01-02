@@ -61,11 +61,17 @@ every later push too. So:
      `{"thread": "<id from the listing>", "body": "<reply>", "resolve": true}`. Keep the
      replies an earlier round left there (`replies not posted` in the listing: a run of
      `fidfab-pr-reply` that did not finish), before yours and as they are, except one to a
-     thread you reply to again now, which yours replaces; with nothing of your own to add,
-     leave the file as it is. The body describes the approach taken, or the evidence for not
-     changing anything. A thread is addressed when you fixed it or showed with evidence that
-     its point does not hold: set `"resolve": true` for both, and `false` only for a thread
-     you leave to its reviewer (a point you could not settle, or a change left to a person).
+     thread you reply to again now, which yours replaces, and one that resolves its thread for
+     a fix the branch no longer has (a person may have taken its commit off): say in its body
+     what became of the fix and set `"resolve"` to `false`, or, where another commit of the
+     branch has the fix, name that one. With nothing to add or correct, leave the file as it is.
+     The body describes the approach taken, or the evidence for not changing anything. Name
+     the commit of a fix as `Fixed in <hash>`, with seven characters of the hash or more and
+     a letter among them (where those are digits alone, give more of the hash), and several on
+     one line with commas between them: in that form `fidfab-pr-reply` finds a mistyped hash
+     too. A thread is addressed when you fixed it or showed with evidence that its point does
+     not hold: set `"resolve": true` for both, and `false` only for a thread you leave to its
+     reviewer (a point you could not settle, or a change left to a person).
    - Run `fidfab-pr-reply`. It pushes the commits and then, thread by thread, resolves the
      thread if its reply says so and posts the reply, marked as ours for later rounds. Do
      not reply to or resolve a thread yourself (`gh api graphql`): none may be answered or
@@ -75,7 +81,9 @@ every later push too. So:
    time to a thread that already has it, and says which step failed: after a failure, run it
    again without putting a posted reply back. It also takes out, neither posted nor resolved, a
    reply to a thread with comments made since the listing (it says it held the reply back): do
-   not put that one back either; the next round lists the thread with those comments. A push
+   not put that one back either; the next round lists the thread with those comments. It
+   refuses the whole file, before it pushes, while a reply that resolves its thread names a
+   commit the branch does not have: correct that reply as above and run it again. A push
    that fails stops it before anything is resolved or posted; if you cannot make the push
    succeed, leave those threads as they are, for a later round to list again, and say why in
    the steward log. If GitHub rejects

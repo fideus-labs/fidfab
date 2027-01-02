@@ -20,7 +20,8 @@
 # A draft or revise stage that failed leaves .fidfab/reviews/steward-unfinished (its failure edge
 # leads through a node that writes it): replies older than that may describe work it never did.
 # Only threads in .fidfab/reviews/pr-threads.json (the listing fidfab-pr-status produced and
-# the human screened) are accepted. Each entry is removed once its reply is posted, so a retry
+# the human screened) are accepted, and none that resolves its thread while it names a commit the
+# branch lacks: GitHub does not get that fix. Each entry is removed once its reply is posted, so a retry
 # after a failed reply does not repeat the replies already posted, and a thread that already
 # has the same reply of ours since the listing gets it no second time, nor a resolution over
 # the comments after it. A thread with any other comment since the listing (one the steward has
@@ -115,7 +116,40 @@ problems() {
         elif (.body | length) > 20000
         then "entry \($i + 1): the reply is longer than 20000 characters, more than the preview shows"
         else empty end
-    end' "$replies" 2>&1 || echo "the replies file is not valid JSON"
+    end' "$replies" 2>&1 || { echo "the replies file is not valid JSON"; return 0; }
+  # A queued reply can outlive its fix: a person drops the commit in the sandbox, or a stage cut short
+  # leaves the replies of before. By HEAD, which is what GitHub has after the push, or nothing is
+  # posted; held commits are not in it, and get other hashes when they are put back. commits.jq reads
+  # the hashes out of a reply. A word that names no commit of this checkout, or more than one, says
+  # nothing (a number, a digest, a commit elsewhere), unless the text says that the fix is there ("Fixed
+  # in <id>"): a commit this checkout lacks is not on the branch either, be its hash mistyped or its
+  # object collected.
+  # A reply too long for the preview is refused above, and not searched: that takes long in a long text.
+  # Where jq fails, no hash was looked up, and that is a problem too: the queue is not posted unchecked.
+  local named i hash fixed commit
+  if ! named="$(jq -r -L "$lib" 'include "commits";
+    arrays | to_entries[] | (.key + 1) as $i | .value | objects | select(.resolve == true) | .body | strings
+    | select(length <= 20000) | named_commits | "\($i) \(.hash) \(if .fixed then "fixed" else "" end)"' "$replies" 2>&1)"; then
+    echo "the commits the replies name could not be read, so whether the branch has them is not checked; try again, and reword the replies if it stays so: ${named:-jq failed without a message}"
+    return 0
+  fi
+  while read -r i hash fixed; do
+    [[ -n "$hash" ]] || continue   # no reply names any
+    # By the objects' hashes alone: a tag or branch of that name, which git looks up first, is not it.
+    # A lookup that finds none succeeds; one that fails would pass for it, since errexit does not hold in
+    # the command substitution this runs in.
+    if ! commit="$(git rev-parse --disambiguate="$hash" | git cat-file --batch-check='%(objecttype) %(objectname)' | sed -n 's/^commit //p')"; then
+      echo "entry $i: git could not look up commit $hash, so whether the branch has it is not checked; try again"
+      return 0
+    fi
+    if [[ "$commit" != "${hash,,}"* || "$commit" == *$'\n'* ]]; then
+      [[ -z "$fixed" ]] ||
+        echo "entry $i: resolves its thread as fixed in $hash, but this checkout has no such commit, or more than one: where the hash is wrong or too short, correct it; where the branch does not have the fix, say so in the body and set \"resolve\" to false; where it is a commit of another repository, cite it in other words than \"fixed in\""
+      continue
+    fi
+    git merge-base --is-ancestor "$commit" HEAD ||
+      echo "entry $i: resolves its thread, but names commit $hash, which is not on the branch: where its fix is gone, say so in the body and set \"resolve\" to false; where the branch has it in another commit, name that one; where its fix is held for approval, or the thread needs no fix, name no commit"
+  done <<<"$named"
 }
 
 quote() { jq -Rrs -L "$lib" --argjson max "$1" 'include "quote"; quote($max)'; }
@@ -155,7 +189,6 @@ too_long() {
   (( n <= 60000 )) || echo "the diff approving makes is $n characters, more than the 60000 the preview shows: type that the steward is to hold less at a time and leave the rest for a later round"
 }
 
-p="$(problems)"
 # The held commits are read from the bundle, and approving fails where it cannot be read.
 tip="" below=() after="" tried="" rc=0 unread=""
 if [[ -f "$held" ]]; then
@@ -164,6 +197,9 @@ if [[ -f "$held" ]]; then
     mapfile -t below < <(sed -n '/^$/q; s/^-\([0-9a-f]\{40,\}\).*/\1/p' "$held")
   else unread="the held commits cannot be read ($held): $err"; fi
 fi
+# Only now: a fresh checkout has the held commits from the bundle alone, and a reply that names one
+# would pass for one that names no commit.
+p="$(problems)"
 # Approving puts them back first, and refuses commits that no longer apply (a change made after
 # the hold went with a checkpoint): the preview says so too. Where they apply, the diff it shows is
 # the one approving makes on the branch, which is not their own where the branch has moved a file

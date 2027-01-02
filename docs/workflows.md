@@ -332,7 +332,8 @@ two gates:
    replies it would refuse (replies older than your last typed feedback among them: a revise
    stage that failed before it wrote its own leaves the earlier ones, and typed feedback revises
    again; and replies a draft or revise wrote before it failed, which its failure edge records in
-   `.fidfab/reviews/steward-unfinished`, since they may describe work it did not finish), held commits it cannot read or that no longer apply to the branch
+   `.fidfab/reviews/steward-unfinished`, since they may describe work it did not finish; and a reply
+   that resolves its thread and names a commit the branch does not have), held commits it cannot read or that no longer apply to the branch
    (tried as the approval puts them back, one merge per commit in git's object store, without
    touching the checkout), files git does not track that putting them back would overwrite,
    held commits whose messages and file list or diff are longer than the preview shows (the
@@ -423,7 +424,29 @@ What the hold does not do:
 
 Posting is done by `fidfab-pr-reply`, not the agent. It accepts only threads from the
 screened listing and replies short enough to show in full in the preview (20000 characters),
-and marks each reply so later rounds know the thread awaits its reviewer. GitHub may take a
+and marks each reply so later rounds know the thread awaits its reviewer. It posts nothing while
+a reply that resolves its thread names a commit, by its full or short hash, that the checkout or the
+bundle of held commits knows and the branch does not have: a person dropped it there, or a rewrite
+gave it a new hash, and GitHub would not get the fix. A hash of four to six characters, which could be
+a year or a count, is looked up only where the text calls it a commit (`Fixed in <id>`, `commit <id>`,
+a link's `/commit/<id>`), and one of digits alone not after a verb that names no fix (`deprecated in
+2026`). In a list (`Fixed in <id>, <id> and commit <id>`, each with notes in parentheses or none, as
+in `<id> (parse()) (see #80)`, on one line, or each right after a bullet or a number, with any text
+after it) those words hold for every hash; a short one in such a note, or later in the sentence past
+other words, needs such words of its own, but a note that is a hash alone (`<id> (<id>)`) counts as
+one of the list. A tag or a branch whose name reads like a hash is no commit. A hash for which the
+checkout has no commit is not checked, since it may be a number, a digest or a commit of another
+repository, unless the reply says that the fix is there in the form the ungated steward's prompt
+gives it, `Fixed in <id>` (or `addressed`, `resolved` or `done`, with `in` or `by`), alone or in
+such a list: there one of seven characters or more (not digits alone, nor in a note of more than the
+hash) is refused as well, since the branch has no commit the checkout lacks. With other words
+between (`Fixed in the commit <id>`, `Fixed in both <id> and <id>`) it is not. A link to a commit
+right after those words (`Fixed in [the parser](<url>/commit/<id>)`) is such a hash, and so is its
+text where that is one, whatever repository it is in. So a reply cites another repository's commit
+in other words. A reply that names no commit passes this check: whether the branch still has its fix
+is for the steward to see. Where the hashes cannot be read out of the replies (jq fails), or git fails
+to look one up, nothing is posted either.
+GitHub may take a
 reply whose answer gh never gets: the helper reads the thread again after a reply fails (up to
 three times, 10 s apart, until a read goes through), and before each reply, and does not post a
 reply a second time to a thread that already has it among the comments after the last one listed,
@@ -480,7 +503,8 @@ resolved without its reply. So does a thread resolved over a comment made since 
 helper keeps that reply and stops, where it holds back one to an open thread. A reply the helper has
 not posted yet (the steward hit a usage limit before trying it again) keeps the pull request from
 done: `fidfab-pr-status` lists it as not posted, keeps its thread in the listing the helper checks
-replies against, and sends the steward back, which keeps it beside its new replies. It keeps
+replies against, and sends the steward back, which keeps it beside its new replies, or corrects it
+where the branch no longer has its fix. The status check keeps
 such a thread only on the branch whose pull request it was listed for: a fork, a new run on a
 branch of its own, restores the queue of the run it forked, whose pull request does not get what
 the fork pushes, so a status check of the fork that finds its branch a pull request of its own
@@ -607,7 +631,11 @@ commits and what they change there:
   says that it is left to a person, and leaves its thread open. Those replies change right before
   the sandbox's branch does: a stage cut short before that leaves the refused commits on the branch,
   the gate comes back before any reply is posted, and the status check puts back the replies as they
-  were.
+  were. If you then take those commits off the sandbox's branch yourself and re-check,
+  `fidfab-pr-reply` refuses a reply that names such a commit and would resolve its thread, and the
+  steward corrects it. It does not refuse a reply that names no commit, or one whose hash the checkout
+  does not know unless the text says the fix is there (`Fixed in <id>`): for those you rely on the
+  steward, which is told to check that the branch still has the fix.
   In three cases it changes nothing, says so in a comment on the pull request, and the gate comes
   back: where GitHub's branch, or a commit it would put on top, has files in `.fidfab/`, which
   would replace the run's own records; where the steward rebased the branch and GitHub refused
